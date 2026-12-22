@@ -1,0 +1,31 @@
+{
+  "arch": [
+    "flat",
+    "axial"
+  ],
+  "sampling": [
+    "natural",
+    "twins"
+  ],
+  "seeds": [
+    11,
+    22,
+    33
+  ],
+  "steps": 384,
+  "batch": 16,
+  "size": "small",
+  "dev": 1024,
+  "every": 128,
+  "lr": 0.0003,
+  "aux": 0.25,
+  "threads": 4,
+  "device": "cpu",
+  "out": "results/phase_a_compare",
+  "save": true,
+  "resume": false,
+  "transfer": true,
+  "backend": "cpu",
+  "python": "3.14.4",
+  "torch": "2.11.0"
+}

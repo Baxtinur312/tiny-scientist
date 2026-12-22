@@ -1,0 +1,20 @@
+{
+  "random_mixed_cost": {
+    "suite": "random_mixed_cost",
+    "random": 0.34961,
+    "cheap_only": 0.64941,
+    "exact_eig": 0.66895,
+    "exact_eig_cost": 0.85254,
+    "learned_eig_cost": 0.85612,
+    "exact_dp": 0.91504
+  },
+  "ood_xor_majority_mixed_cost": {
+    "suite": "ood_xor_majority_mixed_cost",
+    "random": 0.31738,
+    "cheap_only": 0.60352,
+    "exact_eig": 0.64258,
+    "exact_eig_cost": 0.8291,
+    "learned_eig_cost": 0.83398,
+    "exact_dp": 0.89453
+  }
+}

@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TinyScientist — Interactive Active Experimentation &amp; Belief Lab</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --bad: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  header {
+    padding: 20px 28px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(135deg, #0f172a 0%, #172554 100%);
+  }
+  header h1 { margin: 0 0 4px; font-size: 1.5rem; }
+  header p { margin: 0; color: var(--muted); font-size: 0.92rem; max-width: 960px; }
+  main {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 20px 28px 36px;
+    display: grid;
+    grid-template-columns: minmax(420px, 1.4fr) minmax(320px, 1fr);
+    gap: 20px;
+  }
+  @media (max-width: 940px) { main { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .card h2 {
+    margin: 0 0 12px;
+    font-size: 1.05rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  button {
+    background: #334155;
+    color: var(--text);
+    border: 1px solid #475569;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { background: #475569; }
+  button.primary { background: #2563eb; border-color: #3b82f6; }
+  button.primary:hover { background: #1d4ed8; }
+  button.warn { background: #b45309; border-color: #f59e0b; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+  th, td { padding: 7px 8px; text-align: center; border-bottom: 1px solid #334155; }
+  th { color: var(--muted); font-weight: 600; }
+  .cell-bit {
+    display: inline-block;
+    width: 24px;
+    height: 24px;
+    line-height: 24px;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 0.82rem;
+  }
+  .bit-1 { background: rgba(56, 189, 248, 0.22); color: #7dd3fc; }
+  .bit-0 { background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
+  .elim { opacity: 0.22; }
+  .row-used { background: rgba(34, 197, 94, 0.10); }
+  .row-trap { border-left: 3px solid var(--bad); }
+  .pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+  .pill-ok { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+  .pill-warn { background: rgba(245, 158, 11, 0.2); color: #fde68a; }
+  .pill-bad { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+  .kpi { background: #0f172a; border: 1px solid #334155; border-radius: 8px; padding: 10px; text-align: center; }
+  .kpi .v { font-size: 1.15rem; font-weight: 700; }
+  .kpi .l { font-size: 0.75rem; color: var(--muted); }
+  .log {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.8rem;
+    min-height: 110px;
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .hint { color: var(--muted); font-size: 0.82rem; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>TinyScientist — Interactive Active Experimentation &amp; Belief Lab</h1>
+  <p>Inspect how hidden hypotheses survive or get falsified step-by-step. Try the <strong>5-Row Probe-B Trap</strong> (where all 5 probes look 50/50 greedily, yet picking Probe B caps max identification at 4/8!) or explore random <strong>Mixed-Cost 8&times;8</strong> boards.</p>
+</header>
+
+<main>
+  <section class="card">
+    <h2>
+      <span id="boardTitle">5-Row Probe-B Counterexample (Budget: 3)</span>
+      <span id="statusPill" class="pill pill-warn">Searching</span>
+    </h2>
+    <div class="toolbar">
+      <button class="warn" id="btnTrap">Load Probe-B Trap (5&times;8)</button>
+      <button class="primary" id="btnMixed">New Mixed-Cost Board (8&times;8)</button>
+      <button id="btnStepGreedy">Step: Greedy EIG/Cost</button>
+      <button id="btnStepDP">Step: Exact DP Optimal</button>
+      <button id="btnReset">Reset Episode</button>
+    </div>
+    <div style="overflow-x:auto;">
+      <table id="matrixTable"></table>
+    </div>
+    <p class="hint">Click <strong>Run</strong> on any affordable probe row to act as the scientist yourself. Columns that disagree with observed replies fade out automatically.</p>
+  </section>
+
+  <section class="card">
+    <h2>Live Belief State &amp; Policy Diagnostics</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="v" id="kSurv">8 / 8</div><div class="lbl">Surviving Rules</div></div>
+      <div class="kpi"><div class="v" id="kEnt">3.00 bits</div><div class="lbl">Posterior Entropy</div></div>
+      <div class="kpi"><div class="v" id="kBudget">3 / 3</div><div class="lbl">Budget Left</div></div>
+    </div>
+
+    <div style="margin-bottom:14px;">
+      <strong style="font-size:0.88rem; color:#cbd5e1;">Board Policy Comparison (Averaged Across All 8 Hidden Rules)</strong>
+      <table>
+        <thead><tr><th>Policy</th><th>Unique ID Rate</th><th>Exact Rules Solved</th></tr></thead>
+        <tbody id="policyCompare"></tbody>
+      </table>
+    </div>
+
+    <strong style="font-size:0.88rem; color:#cbd5e1;">Experiment Transcript (Hidden Secret Revealed Only at End)</strong>
+    <div class="log" id="logBox"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const PROBE_B_ROWS = [
+    [0,0,1,1,0,1,1,0],
+    [0,1,1,1,0,1,0,0],
+    [0,0,0,0,1,1,1,1],
+    [0,1,0,1,1,1,0,0],
+    [0,0,0,1,1,0,1,1],
+  ];
+
+  const state = {
+    mode: "trap",
+    m: [],
+    costs: [],
+    budgetInit: 3,
+    budget: 3,
+    secret: 0,
+    obs: [],
+    logs: []
+  };
+
+  function bitCount(x) {
+    let c = 0;
+    while (x) { x &= x - 1; c++; }
+    return c;
+  }
+
+  function binaryEntropy(p) {
+    if (p <= 0 || p >= 1) return 0;
+    return -(p * Math.log2(p) + (1 - p) * Math.log2(1 - p));
+  }
+
+  function rowMask(row) {
+    let mask = 0;
+    for (let c = 0; c < row.length; c++) if (row[c]) mask |= (1 << c);
+    return mask;
+  }
+
+  function solveDP(m, costs, budgetInit) {
+    const masks = m.map(rowMask);
+    const memo = new Map();
+    function dp(s, used, b) {
+      if (bitCount(s) <= 1) return { val: bitCount(s), best: -1 };
+      const key = `${s}|${used}|${b}`;
+      if (memo.has(key)) return memo.get(key);
+      let bestVal = 0, bestRow = -1;
+      for (let r = 0; r < masks.length; r++) {
+        if ((used & (1 << r)) || costs[r] > b) continue;
+        const nUsed = used | (1 << r);
+        const v = dp(s & masks[r], nUsed, b - costs[r]).val + dp(s & ~masks[r], nUsed, b - costs[r]).val;
+        if (v > bestVal || (v === bestVal && bestRow === -1)) {
+          bestVal = v; bestRow = r;
+        }
+      }
+      const res = { val: bestVal, best: bestRow };
+      memo.set(key, res);
+      return res;
+    }
+    return dp;
+  }
+
+  function survivingMask(m, obs) {
+    let mask = (1 << 8) - 1;
+    for (let r = 0; r < m.length; r++) {
+      if (obs[r] < 0) continue;
+      const rm = rowMask(m[r]);
+      mask &= obs[r] === 1 ? rm : (~rm & 255);
+    }
+    return mask;
+  }
+
+  function evalPolicyAllSecrets(m, costs, budgetInit, picker) {
+    let solved = 0;
+    for (let h = 0; h < 8; h++) {
+      const obs = m.map(() => -1);
+      let b = budgetInit;
+      for (let step = 0; step < budgetInit; step++) {
+        const surv = survivingMask(m, obs);
+        if (bitCount(surv) <= 1) break;
+        const legal = [];
+        for (let r = 0; r < m.length; r++) if (obs[r] < 0 && costs[r] <= b) legal.push(r);
+        if (!legal.length) break;
+        const pick = picker(m, costs, obs, b, legal, surv);
+        if (pick < 0) break;
+        obs[pick] = m[pick][h];
+        b -= costs[pick];
+      }
+      if (bitCount(survivingMask(m, obs)) === 1) solved++;
+    }
+    return solved;
+  }
+
+  function greedyPicker(m, costs, obs, b, legal, surv) {
+    const n = bitCount(surv);
+    let bestR = legal[0], bestS = -1;
+    for (const r of legal) {
+      const ones = bitCount(surv & rowMask(m[r]));
+      const score = binaryEntropy(ones / n) / costs[r];
+      if (score > bestS + 1e-12) { bestS = score; bestR = r; }
+    }
+    return bestR;
+  }
+
+  function cheapPicker(m, costs, obs, b, legal) {
+    const cheap = legal.filter(r => costs[r] === 1);
+    return cheap.length ? cheap[0] : legal[0];
+  }
+
+  function loadTrap() {
+    state.mode = "trap";
+    state.m = PROBE_B_ROWS.map(r => r.slice());
+    state.costs = [1, 1, 1, 1, 1];
+    state.budgetInit = 3;
+    resetEpisode();
+  }
+
+  function loadMixed() {
+    state.mode = "mixed";
+    state.m = Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => Math.random() < 0.5 ? 1 : 0));
+    const idx = [0,1,2,3,4,5,6,7].sort(() => Math.random() - 0.5);
+    state.costs = Array(8).fill(2);
+    idx.slice(0, 4).forEach(i => state.costs[i] = 1);
+    state.budgetInit = 4;
+    resetEpisode();
+  }
+
+  function resetEpisode() {
+    state.budget = state.budgetInit;
+    state.secret = Math.floor(Math.random() * 8);
+    state.obs = state.m.map(() => -1);
+    state.logs = [`New episode started (budget=${state.budgetInit}). Pick a probe or click a policy step.`];
+    render();
+  }
+
+  function takeProbe(r) {
+    if (state.obs[r] >= 0 || state.costs[r] > state.budget) return;
+    const reply = state.m[r][state.secret];
+    state.obs[r] = reply;
+    state.budget -= state.costs[r];
+    const surv = survivingMask(state.m, state.obs);
+    const n = bitCount(surv);
+    const label = String.fromCharCode(65 + r);
+    state.logs.push(`Probe ${label} (cost ${state.costs[r]}) -> reply=${reply} | surviving=${n}/8 | budget=${state.budget}`);
+    const anyLegal = state.m.some((_, i) => state.obs[i] < 0 && state.costs[i] <= state.budget);
+    if (n === 1) {
+      state.logs.push(`CERTIFIED: Uniquely identified hidden Rule H${state.secret}!`);
+    } else if (!anyLegal) {
+      state.logs.push(`UNRESOLVED: Budget exhausted with ${n} rules still consistent (true secret was H${state.secret}).`);
+    }
+    render();
+  }
+
+  function render() {
+    const surv = survivingMask(state.m, state.obs);
+    const nSurv = bitCount(surv);
+    const dpFn = solveDP(state.m, state.costs, state.budgetInit);
+
+    document.getElementById("boardTitle").textContent =
+      state.mode === "trap"
+        ? `5-Row Probe-B Counterexample (Budget: ${state.budgetInit})`
+        : `Mixed-Cost 8×8 Board (Budget: ${state.budgetInit})`;
+
+    const anyLegal = state.m.some((_, i) => state.obs[i] < 0 && state.costs[i] <= state.budget);
+    const pill = document.getElementById("statusPill");
+    if (nSurv === 1) { pill.textContent = `CERTIFIED (H${state.secret})`; pill.className = "pill pill-ok"; }
+    else if (!anyLegal) { pill.textContent = `UNRESOLVED (${nSurv} left)`; pill.className = "pill pill-bad"; }
+    else { pill.textContent = "Experimenting"; pill.className = "pill pill-warn"; }
+
+    document.getElementById("kSurv").textContent = `${nSurv} / 8`;
+    document.getElementById("kEnt").textContent = `${Math.log2(Math.max(1, nSurv)).toFixed(2)} bits`;
+    document.getElementById("kBudget").textContent = `${state.budget} / ${state.budgetInit}`;
+
+    let usedMask = 0;
+    state.obs.forEach((v, r) => { if (v >= 0) usedMask |= (1 << r); });
+
+    // Table header
+    let html = "<thead><tr><th>Probe</th><th>Cost</th>";
+    for (let c = 0; c < 8; c++) {
+      const alive = (surv & (1 << c)) !== 0;
+      html += `<th class="${alive ? "" : "elim"}">H${c}</th>`;
+    }
+    html += "<th>EIG/Cost</th><th>DP Max</th><th>Action</th></tr></thead><tbody>";
+
+    for (let r = 0; r < state.m.length; r++) {
+      const label = String.fromCharCode(65 + r);
+      const used = state.obs[r] >= 0;
+      const legal = !used && state.costs[r] <= state.budget && nSurv > 1;
+      const ones = bitCount(surv & rowMask(state.m[r]));
+      const eig = nSurv > 1 ? binaryEntropy(ones / nSurv) / state.costs[r] : 0;
+      let dpIfPick = "—";
+      if (legal) {
+        const nUsed = usedMask | (1 << r);
+        const rm = rowMask(state.m[r]);
+        const v = dpFn(surv & rm, nUsed, state.budget - state.costs[r]).val +
+                  dpFn(surv & ~rm, nUsed, state.budget - state.costs[r]).val;
+        dpIfPick = `${v}/${nSurv}`;
+      }
+      const trCls = used ? "row-used" : (state.mode === "trap" && r === 1 ? "row-trap" : "");
+      html += `<tr class="${trCls}"><td><strong>${label}</strong>${used ? ` (=${state.obs[r]})` : ""}</td><td>${state.costs[r]}</td>`;
+      for (let c = 0; c < 8; c++) {
+        const alive = (surv & (1 << c)) !== 0;
+        const b = state.m[r][c];
+        html += `<td class="${alive ? "" : "elim"}"><span class="cell-bit bit-${b}">${b}</span></td>`;
+      }
+      html += `<td>${used ? "—" : eig.toFixed(2)}</td><td>${dpIfPick}</td>`;
+      html += `<td>${legal ? `<button data-probe="${r}">Run</button>` : (used ? "Done" : "—")}</td></tr>`;
+    }
+    html += "</tbody>";
+    const tbl = document.getElementById("matrixTable");
+    tbl.innerHTML = html;
+    tbl.querySelectorAll("button[data-probe]").forEach(btn => {
+      btn.addEventListener("click", () => takeProbe(parseInt(btn.dataset.probe, 10)));
+    });
+
+    // Policy comparison across all 8 secrets
+    const cheapSolved = evalPolicyAllSecrets(state.m, state.costs, state.budgetInit, cheapPicker);
+    const greedySolved = evalPolicyAllSecrets(state.m, state.costs, state.budgetInit, greedyPicker);
+    const dpSolved = dpFn(255, 0, state.budgetInit).val;
+    document.getElementById("policyCompare").innerHTML = `
+      <tr><td>Cheap-First Fixed Order</td><td>${(cheapSolved / 8 * 100).toFixed(1)}%</td><td>${cheapSolved} / 8</td></tr>
+      <tr><td>Greedy EIG / Cost</td><td>${(greedySolved / 8 * 100).toFixed(1)}%</td><td>${greedySolved} / 8</td></tr>
+      <tr style="color:#86efac; font-weight:700;"><td>Exact DP Upper Bound</td><td>${(dpSolved / 8 * 100).toFixed(1)}%</td><td>${dpSolved} / 8</td></tr>
+    `;
+
+    const logBox = document.getElementById("logBox");
+    logBox.innerHTML = state.logs.map(line => `<div>${line}</div>`).join("");
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+
+  document.getElementById("btnTrap").addEventListener("click", loadTrap);
+  document.getElementById("btnMixed").addEventListener("click", loadMixed);
+  document.getElementById("btnReset").addEventListener("click", resetEpisode);
+  document.getElementById("btnStepGreedy").addEventListener("click", () => {
+    const surv = survivingMask(state.m, state.obs);
+    if (bitCount(surv) <= 1) return;
+    const legal = [];
+    for (let r = 0; r < state.m.length; r++) if (state.obs[r] < 0 && state.costs[r] <= state.budget) legal.push(r);
+    if (legal.length) takeProbe(greedyPicker(state.m, state.costs, state.obs, state.budget, legal, surv));
+  });
+  document.getElementById("btnStepDP").addEventListener("click", () => {
+    const surv = survivingMask(state.m, state.obs);
+    if (bitCount(surv) <= 1) return;
+    let used = 0;
+    state.obs.forEach((v, r) => { if (v >= 0) used |= (1 << r); });
+    const dpFn = solveDP(state.m, state.costs, state.budgetInit);
+    const best = dpFn(surv, used, state.budget).best;
+    if (best >= 0) takeProbe(best);
+  });
+
+  loadTrap();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+*.pt
+*.tmp
+results/phase_a_compare/*.pt
+results/phase_b/*.pt

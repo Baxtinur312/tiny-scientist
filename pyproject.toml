@@ -1,0 +1,9 @@
+[project]
+name = "tiny-scientist"
+version = "0.2.0"
+description = "Belief updating and planner-free active experimental design with 2D Axial Transformers"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

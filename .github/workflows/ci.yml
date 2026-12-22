@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-invariants-and-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CPU PyTorch & pytest
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu torch
+          pip install pytest
+
+      - name: Run mathematical & architectural invariants
+        run: pytest -v
+
+      - name: Smoke test Phase A (1 seed, 32 steps) & web lab JS syntax
+        run: |
+          python -m src.train_belief --device cpu --arch axial --sampling twins --seeds 11 --steps 32 --every 32 --dev 64 --out /tmp/smoke_a
+          node -e '
+            const fs = require("fs");
+            const html = fs.readFileSync("web/index.html", "utf8");
+            const m = html.match(/<script>([\s\S]*?)<\/script>/);
+            if (!m) throw new Error("Missing script block");
+            new Function(m[1]);
+            console.log("web/index.html JS syntax valid");
+          '
