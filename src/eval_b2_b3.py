@@ -21,6 +21,7 @@ import argparse
 import csv
 import json
 import statistics
+import time
 from pathlib import Path
 
 import torch
@@ -37,6 +38,9 @@ from src.models import AxialPlanner, BeliefNetwork
 from src.search import (
     compute_neural_root_scores,
     evaluate_b2_hybrid_board,
+    execute_policy_tree,
+    extract_board_bitmasks,
+    plan_bnb,
     solve_bnb,
     solve_exact_dp,
     unsafe_topk_opening_loss,
@@ -337,13 +341,18 @@ def main(argv: list[str] | None = None) -> int:
                 ("bnb_neural_axial_root", "ub_peeling", axial_roots),
             ]:
                 accs, times, nodes_list = [], [], []
+                overruns = 0
                 for i in range(n_b):
                     rp = roots[i][0] if roots is not None else None
                     ext = roots[i][1] if roots is not None else 0.0
                     rb = solve_bnb(ms[i], cs[i], budget, ordering=ord_name, root_priority=rp, max_nodes=max_nodes, include_external_ms=ext)
+                    if rb.nodes_expanded > max_nodes:
+                        overruns += 1
                     accs.append(rb.accuracy)
                     times.append(rb.wall_ms)
                     nodes_list.append(rb.nodes_expanded)
+                times_sorted = sorted(times)
+                p95_ms = times_sorted[min(len(times_sorted) - 1, int(0.95 * len(times_sorted)))]
                 any_rows.append({
                     "board": label,
                     "budget": budget,
@@ -352,30 +361,63 @@ def main(argv: list[str] | None = None) -> int:
                     "method": mname,
                     "accuracy": round(statistics.mean(accs), 5),
                     "median_ms": round(statistics.median(times), 4),
+                    "p95_ms": round(p95_ms, 4),
+                    "max_ms": round(max(times), 4),
+                    "whole_call_median_ms": round(statistics.median(times), 4),
+                    "whole_call_p95_ms": round(p95_ms, 4),
                     "mean_nodes": round(statistics.mean(nodes_list), 2),
+                    "max_nodes_observed": max(nodes_list),
+                    "strict_feasible_rate": round(1.0 - overruns / n_b, 4),
+                    "whole_call_strict_feasible_rate": round(1.0 - overruns / n_b, 4),
                 })
 
-        # Matched wall-clock time-limit curves (neural inference latency strictly deducted from budget!)
+        # Matched wall-clock time-limit curves (3 repeated passes; BOTH planner-only `plan_bnb` AND whole-call `solve_bnb`!)
         for tlim in (0.5, 1.5, 5.0, 15.0):
             for mname, ord_name, roots in [
                 ("bnb_entropy", "entropy", None),
                 ("bnb_ub_peeling", "ub_peeling", None),
                 ("bnb_neural_pair_root", "ub_peeling", pair_roots),
             ]:
-                accs, times, nodes_list = [], [], []
-                for i in range(n_b):
-                    if roots is not None:
-                        rp, ext = roots[i]
-                        if ext >= tlim:
-                            # Neural root pass alone exceeded wall-clock limit -> fallback to neural argmax + ub_peeling
-                            rb = solve_bnb(ms[i], cs[i], budget, ordering="ub_peeling", root_priority=rp, max_nodes=1, include_external_ms=ext)
-                        else:
-                            rb = solve_bnb(ms[i], cs[i], budget, ordering="ub_peeling", root_priority=rp, time_limit_ms=tlim, include_external_ms=ext)
-                    else:
-                        rb = solve_bnb(ms[i], cs[i], budget, ordering=ord_name, time_limit_ms=tlim)
-                    accs.append(rb.accuracy)
-                    times.append(rb.wall_ms)
-                    nodes_list.append(rb.nodes_expanded)
+                accs, plan_times, whole_times, nodes_list = [], [], [], []
+                plan_feas = 0
+                whole_feas = 0
+                n_passes = 3
+                for p_idx in range(n_passes):
+                    for i in range(n_b):
+                        rp = roots[i][0] if roots is not None else None
+                        ext = roots[i][1] if roots is not None else 0.0
+                        # 1. Timed planner-only boundary (outer timer around `plan_bnb`, scored separately!)
+                        tp0 = time.perf_counter()
+                        pl = plan_bnb(
+                            ms[i], cs[i], budget, ordering=ord_name, root_priority=rp,
+                            time_limit_ms=tlim, include_external_ms=ext,
+                        )
+                        p_outer_ms = (time.perf_counter() - tp0) * 1000.0 + ext
+                        if pl.budget_feasible and p_outer_ms <= tlim:
+                            plan_feas += 1
+                        plan_times.append(p_outer_ms)
+                        if p_idx == 0:
+                            if pl.exact:
+                                accs.append(pl.accuracy)
+                            else:
+                                rm_i, co_i, nc_i = extract_board_bitmasks(ms[i], cs[i])
+                                accs.append(execute_policy_tree(rm_i, co_i, nc_i, budget, pl.policy, "ub_peeling"))
+                            nodes_list.append(pl.nodes_expanded)
+                        # 2. Whole-call boundary (outer timer around `solve_bnb` incl. `execute_policy_tree`)
+                        tw0 = time.perf_counter()
+                        rb = solve_bnb(
+                            ms[i], cs[i], budget, ordering=ord_name, root_priority=rp,
+                            time_limit_ms=tlim, include_external_ms=ext,
+                        )
+                        w_outer_ms = (time.perf_counter() - tw0) * 1000.0 + ext
+                        if rb.budget_feasible and w_outer_ms <= tlim:
+                            whole_feas += 1
+                        whole_times.append(w_outer_ms)
+                pt_s = sorted(plan_times)
+                wt_s = sorted(whole_times)
+                p95_p = pt_s[min(len(pt_s) - 1, int(0.95 * len(pt_s)))]
+                p95_w = wt_s[min(len(wt_s) - 1, int(0.95 * len(wt_s)))]
+                tot_calls = n_passes * n_b
                 any_rows.append({
                     "board": label,
                     "budget": budget,
@@ -383,8 +425,15 @@ def main(argv: list[str] | None = None) -> int:
                     "limit_val": tlim,
                     "method": mname,
                     "accuracy": round(statistics.mean(accs), 5),
-                    "median_ms": round(statistics.median(times), 4),
+                    "median_ms": round(statistics.median(plan_times), 4),
+                    "p95_ms": round(p95_p, 4),
+                    "max_ms": round(max(plan_times), 4),
+                    "whole_call_median_ms": round(statistics.median(whole_times), 4),
+                    "whole_call_p95_ms": round(p95_w, 4),
                     "mean_nodes": round(statistics.mean(nodes_list), 2),
+                    "max_nodes_observed": max(nodes_list),
+                    "strict_feasible_rate": round(plan_feas / tot_calls, 4),
+                    "whole_call_strict_feasible_rate": round(whole_feas / tot_calls, 4),
                 })
         print(f"Completed anytime curves for {label} b={budget}.", flush=True)
     write_csv(out_dir / "b3_anytime.csv", any_rows)

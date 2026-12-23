@@ -7,6 +7,7 @@ import torch
 from src.envs import exact_dp_optimum, sample_mixed_cost_boards
 from src.models import PairwisePolicyHead
 from src.search import (
+    choose_heuristic_probe,
     combinatorial_ub,
     evaluate_b2_hybrid_board,
     execute_policy_tree,
@@ -146,3 +147,34 @@ def test_factorized_pairwise_head_exact_equivalence() -> None:
         j_mask = legal[:, None, :, None].float()
         ref = head.out((att * j_mask).sum(dim=2) / j_mask.sum(dim=2).clamp_min(1.0)).squeeze(-1)
         assert float((fast - ref).abs().max().item()) < 1e-5
+
+
+def test_strict_node_budget_invariant_and_heterogeneous_cost_ub_counterexample() -> None:
+    """Verify strict nodes_expanded <= max_nodes on 32x32 b=5 (0/32 overruns) and 16-cand heterogeneous counterexample."""
+    rng = torch.Generator().manual_seed(998877)
+    m32, c32 = sample_mixed_cost_boards(32, rng, k=32)
+    for i in range(32):
+        for ordering in ("entropy", "ub_peeling"):
+            rb = solve_bnb(m32[i], c32[i], budget=5, ordering=ordering, max_nodes=8)
+            assert rb.nodes_expanded <= 8, f"Node overrun: {rb.nodes_expanded} > 8 on board {i}"
+
+    # Verify external latency > time_limit_ms flags budget_feasible=False and performs 0 search expansions
+    rb_inf = solve_bnb(m32[0], c32[0], budget=4, ordering="ub_peeling", time_limit_ms=0.5, include_external_ms=7.7)
+    assert not rb_inf.budget_feasible and rb_inf.nodes_expanded == 0
+
+    # Heterogeneous-cost counterexample (n=16 <= 2^4, b=4):
+    #   Probe 0 (cost 2): 8+8 split -> EIG/cost = 0.50 bit/unit, UB(8,2)+UB(8,2) = 3+3 = 6
+    #   Probe 1 (cost 1): 1+15 split -> EIG/cost = 0.337 bit/unit, UB(1,3)+UB(15,3) = 1+7 = 8
+    # Proves UB-peeling does NOT reduce to entropy/cost merely because n <= 2^k under mixed costs!
+    row0 = [0] * 8 + [1] * 8
+    row1 = [1] + [0] * 15
+    # Add 3 dummy cost-1 rows so k_table[3] == 3
+    extra = [[0, 1] * 8 for _ in range(3)]
+    m_het = torch.tensor([row0, row1] + extra, dtype=torch.long)
+    c_het = torch.tensor([2, 1, 1, 1, 1], dtype=torch.long)
+    # Only compare probes 0 and 1 by restricting board to those 2 rows + cost-1 budget table
+    rm, costs, nc = extract_board_bitmasks(m_het[:2], c_het[:2])
+    k_tab = [0, 1, 2, 3, 4]  # represents 4 unit-cost probes elsewhere on the board
+    full = (1 << nc) - 1
+    assert choose_heuristic_probe(full, 4, rm, costs, k_tab, "exact_eig_cost") == 0
+    assert choose_heuristic_probe(full, 4, rm, costs, k_tab, "ub_peeling") == 1

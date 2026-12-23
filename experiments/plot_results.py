@@ -460,6 +460,414 @@ def plot_phase_b2_b3() -> None:
     plt.close(fig)
 
 
+def plot_phase_b4_b5_b6() -> None:
+    p_bel = RESULTS / "phase_b4_b5" / "belief_metrics.csv"
+    p_b5 = RESULTS / "phase_b4_b5" / "b5_planning.csv"
+    p_b6 = RESULTS / "phase_b4_b5" / "b6_adaptive_compute.csv"
+    if not p_bel.exists() or not p_b5.exists() or not p_b6.exists():
+        return
+
+    bel_rows = load_csv(p_bel)
+    b5_rows = load_csv(p_b5)
+    b6_rows = load_csv(p_b6)
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(16.8, 5.0), dpi=160)
+
+    # Panel A: Variable-Size Noisy Belief Transfer (Gap Closed % & Learned vs. Exact MAP Acc %)
+    b_suites = [
+        ("8x8_fixed10_t2", "8×8\nε=0.10"),
+        ("8x8_hetero_t3", "8×8\nHetero"),
+        ("12x12_unif030_t3", "12×12\n0–30%"),
+        ("16x16_zeroshot_fixed10_t3", "16×16\nZero-Shot"),
+    ]
+    x1 = np.arange(len(b_suites))
+    w1 = 0.28
+    gaps = [float(np.mean([float(r["gap_closed"]) * 100 for r in bel_rows if r["suite"] == k])) for k, _ in b_suites]
+    map_l = [float(np.mean([float(r["map_acc_learned"]) * 100 for r in bel_rows if r["suite"] == k])) for k, _ in b_suites]
+    map_e = [float(np.mean([float(r["map_acc_exact"]) * 100 for r in bel_rows if r["suite"] == k])) for k, _ in b_suites]
+    b1 = ax1.bar(x1 - w1, gaps, w1, color="#059669", label="Bayesian Gap Closed (%)")
+    b2 = ax1.bar(x1, map_l, w1, color="#2563eb", label="Learned MAP Acc (%)")
+    b3 = ax1.bar(x1 + w1, map_e, w1, color="#94a3b8", label="Exact Bayes MAP Acc (%)")
+    ax1.bar_label(b1, fmt="%.1f", padding=2, fontsize=7.6)
+    ax1.bar_label(b2, fmt="%.1f", padding=2, fontsize=7.6)
+    ax1.bar_label(b3, fmt="%.1f", padding=2, fontsize=7.6)
+    ax1.set_xticks(x1)
+    ax1.set_xticklabels([lbl for _, lbl in b_suites], fontsize=8.6)
+    ax1.set_ylim(0, 124)
+    ax1.set_ylabel("Score (%)")
+    ax1.set_title("Phase B4/B5: Noisy Variable-Size Belief (3 Seeds)")
+    ax1.legend(loc="upper center", fontsize=7.3, ncol=2)
+
+    # Panel B: Phase B5.2 Noisy Planning Expected Return (100% Equal-Board Parity + VOI Search Baseline!)
+    x2 = np.arange(len(b5_rows))
+    s_lbls = [
+        r["suite"]
+        .replace("8x8_fixed10", "8×8\nε=0.10")
+        .replace("8x8_hetero_stop12", "8×8 Het\nλ=0.12")
+        .replace("8x8_hetero_stop", "8×8 Het\nλ=0.04")
+        .replace("8x8_hetero", "8×8\nHetero")
+        .replace("12x12_hetero", "12×12\nHetero")
+        .replace("16x16_zeroshot_hetero", "16×16\nZero-Shot")
+        for r in b5_rows
+    ]
+    w2 = 0.135
+    ax2.bar(x2 - 2.5 * w2, [float(r["exact_ig_ret"]) * 100 for r in b5_rows], w2, color="#94a3b8", label="Exact IG")
+    ax2.bar(x2 - 1.5 * w2, [float(r["exact_voi_search_n12_ret"]) * 100 for r in b5_rows], w2, color="#0284c7", label="Exact VOI+Srch12")
+    ax2.bar(x2 - 0.5 * w2, [float(r["dp_free_ret"]) * 100 for r in b5_rows], w2, color="#f59e0b", label="DP-Free B5.2 (0 srch)")
+    ax2.bar(x2 + 0.5 * w2, [float(r["dp_free_search_n12_ret"]) * 100 for r in b5_rows], w2, color="#7c3aed", label="DP-Free+Srch12")
+    ax2.bar(x2 + 1.5 * w2, [float(r["hybrid_neural_voi_search_n12_ret"]) * 100 for r in b5_rows], w2, color="#db2777", label="Hybrid N+VOI+Srch12")
+    ax2.bar(x2 + 2.5 * w2, [float(r["exact_dp_ret"]) * 100 for r in b5_rows], w2, color="#15803d", label="Exact Noisy DP")
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels(s_lbls, fontsize=7.6)
+    ax2.set_ylim(5, 86)
+    ax2.set_ylabel("Expected Net Return (%)")
+    ax2.set_title("Phase B5.2: 64-Board Equal Parity (6 Suites)")
+    ax2.legend(loc="upper right", fontsize=6.5, ncol=2)
+
+    # Panel C: Phase B6 Adaptive Test-Time Compute Frontier (Uniform vs. Binary vs. 2-Tier on 8x8 & 12x12)
+    node_col = "mean_episode_search_nodes" if "mean_episode_search_nodes" in b6_rows[0] else "mean_search_nodes"
+    for suite_k, c_u, c_b, c_t, tag in [
+        ("8x8_hetero", "#2563eb", "#dc2626", "#059669", "8×8"),
+        ("12x12_hetero", "#d97706", "#9333ea", "#0d9488", "12×12"),
+    ]:
+        for mode_k, col, mk, m_lbl in [
+            ("uniform", c_u, "o--", f"{tag} Uniform"),
+            ("adaptive_binary", c_b, "x:", f"{tag} Binary {{0,12}}"),
+            ("adaptive_two_tier", c_t, "s-", f"{tag} 2-Tier {{1,12}}"),
+        ]:
+            sub = sorted(
+                [r for r in b6_rows if r["suite"] == suite_k and r["mode"] == mode_k],
+                key=lambda r: float(r[node_col]),
+            )
+            if sub:
+                ax3.plot(
+                    [float(r[node_col]) for r in sub],
+                    [float(r["expected_return"]) * 100 for r in sub],
+                    mk, color=col, lw=1.8 if mode_k != "adaptive_binary" else 1.4, label=m_lbl,
+                )
+    ax3.set_xlabel("Average Search Nodes Expanded per Episode")
+    ax3.set_ylabel("Expected Net Return (%)")
+    ax3.set_title("Phase B6.1: Adaptive Compute (≤12/step)", fontsize=10.8)
+    ax3.legend(loc="center right", bbox_to_anchor=(0.99, 0.50), fontsize=7.0, ncol=1)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES / "phase_b4_b5_b6_noisy.png")
+    plt.close(fig)
+
+
+def plot_phase_b5_3_and_b6_2() -> None:
+    p_ub = RESULTS / "phase_b5_3_unknown" / "unknown_belief_metrics.csv"
+    p_up = RESULTS / "phase_b5_3_unknown" / "confirm_128.csv"
+    if not p_up.exists():
+        p_up = RESULTS / "phase_b5_3_unknown" / "unknown_planning.csv"
+    p_voc = RESULTS / "phase_b6_2_voc" / "voc_pareto.csv"
+    if not p_ub.exists() or not p_up.exists() or not p_voc.exists():
+        return
+
+    ub_rows = load_csv(p_ub)
+    up_rows = load_csv(p_up)
+    voc_rows = load_csv(p_voc)
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(17.6, 5.1), dpi=160)
+
+    # Panel A: Phase B5.3 Sensor-Trust Probe AUC vs. Untrained, One-Row Bayes, and Full Exact Bayes
+    b_suites = [
+        ("6x6_cold_t3", "6×6\nCold"),
+        ("8x8_cold_t3", "8×8\nCold"),
+        ("8x8_cal2_t2", "8×8\nCal=2"),
+        ("12x12_zeroshot_cal2_t3", "12×12\nZero-Shot"),
+    ]
+    x1 = np.arange(len(b_suites))
+    w1 = 0.20
+    auc_c = [float(np.mean([float(r["control_trust_auc"]) for r in ub_rows if r["suite"] == k])) for k, _ in b_suites]
+    auc_p = [float(np.mean([float(r["probe_trust_auc"]) for r in ub_rows if r["suite"] == k])) for k, _ in b_suites]
+    auc_1 = [float(np.mean([float(r["one_row_bayes_auc"]) for r in ub_rows if r["suite"] == k])) for k, _ in b_suites]
+    auc_e = [float(np.mean([float(r["exact_trust_auc"]) for r in ub_rows if r["suite"] == k])) for k, _ in b_suites]
+    b1 = ax1.bar(x1 - 1.5 * w1, auc_c, w1, color="#94a3b8", label="Untrained Control")
+    b2 = ax1.bar(x1 - 0.5 * w1, auc_p, w1, color="#2563eb", label="Frozen Net Probe")
+    b3 = ax1.bar(x1 + 0.5 * w1, auc_1, w1, color="#f59e0b", label="One-Row Bayes (0 other rows)")
+    b4 = ax1.bar(x1 + 1.5 * w1, auc_e, w1, color="#15803d", label="Full Exact Bayes")
+    ax1.bar_label(b2, fmt="%.2f", padding=2, fontsize=7.0)
+    ax1.bar_label(b3, fmt="%.2f", padding=2, fontsize=7.0)
+    ax1.bar_label(b4, fmt="%.2f", padding=2, fontsize=7.0)
+    ax1.axhline(0.50, color="#64748b", ls=":", lw=1.0)
+    ax1.set_xticks(x1)
+    ax1.set_xticklabels([lbl for _, lbl in b_suites], fontsize=8.4)
+    ax1.set_ylim(0.35, 1.16)
+    ax1.set_ylabel("Sensor-Trust ROC-AUC (↑ better)")
+    ax1.set_title("Phase B5.3: Trust Probe vs. One-Row Bayes", fontsize=10.6)
+    ax1.legend(loc="upper left", fontsize=6.9, ncol=2)
+
+    # Panel B: Phase B5.3 Locked N=128 Confirmation vs. Stronger Classical Comparators
+    x2 = np.arange(len(up_rows))
+    p_lbls = [
+        r["suite"]
+        .replace("6x6_cold_b5", "6×6 Cold\nb=5")
+        .replace("8x8_cold_b4", "8×8 Cold\nb=4")
+        .replace("8x8_cal2_b4", "8×8 Cal=2\nb=4")
+        .replace("12x12_zeroshot_cal2_b4", "12×12 ZS\nCal=2 b=4")
+        for r in up_rows
+    ]
+    w2 = 0.145
+    ax2.bar(x2 - 2.0 * w2, [float(r["exact_marg_srch12_ret"]) * 100 for r in up_rows], w2, color="#0284c7", label="Exact Marginal +S12")
+    ax2.bar(x2 - 1.0 * w2, [float(r["exact_marg_split_ent_srch12_ret"]) * 100 for r in up_rows], w2, color="#f59e0b", label="Split-Entropy +S12")
+    ax2.bar(x2 + 0.0 * w2, [float(r["exact_marg_wide_srch12_ret"]) * 100 for r in up_rows], w2, color="#0d9488", label="Wide Classical +S12")
+    ax2.bar(x2 + 1.0 * w2, [float(r["hybrid_blind_marg_srch12_ret"]) * 100 for r in up_rows], w2, color="#7c3aed", label="Hybrid Neural +S12")
+    ax2.bar(x2 + 2.0 * w2, [float(r["exact_unknown_dp_ret"]) * 100 for r in up_rows], w2, color="#15803d", label="Exact Unknown-ε DP")
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels(p_lbls, fontsize=8.0)
+    ax2.set_ylim(28, 76)
+    ax2.set_ylabel("Expected Identification Accuracy (%)")
+    ax2.set_title("Phase B5.3: Locked N=128 Confirmation", fontsize=10.6)
+    ax2.legend(loc="upper right", fontsize=6.6, ncol=2)
+
+    # Panel C: Phase B6.2 Trained VoC vs. Uniform + Hypothetical Free Selector vs. Attempted Oracle Work
+    for suite_k, c_u, c_v0, c_v1, c_or, tag in [
+        ("8x8_hetero", "#2563eb", "#059669", "#7c3aed", "#dc2626", "8×8"),
+        ("12x12_hetero", "#d97706", "#0d9488", "#db2777", "#991b1b", "12×12"),
+    ]:
+        for mode_k, col, mk, m_lbl in [
+            ("uniform", c_u, "o--", f"{tag} Uniform"),
+            ("voc_0_6", c_v0, "s-", f"{tag} VoC {{0,6}}"),
+            ("voc_1_6", c_v1, "^-", f"{tag} VoC {{1,6}}"),
+        ]:
+            sub = sorted(
+                [r for r in voc_rows if r["suite"] == suite_k and r["mode"] == mode_k],
+                key=lambda r: float(r["mean_episode_search_nodes"]),
+            )
+            if sub:
+                ax3.plot(
+                    [float(r["mean_episode_search_nodes"]) for r in sub],
+                    [float(r["expected_return"]) * 100 for r in sub],
+                    mk, color=col, lw=1.7, markersize=4.8, label=m_lbl,
+                )
+        orc = [r for r in voc_rows if r["suite"] == suite_k and r["mode"] == "oracle_0_6"]
+        if orc:
+            o = orc[0]
+            y_o = float(o["expected_return"]) * 100
+            x_sel = float(o["mean_episode_search_nodes"])
+            x_att = float(o["mean_episode_attempted_nodes"])
+            ax3.plot([x_sel, x_att], [y_o, y_o], ":", color=c_or, lw=1.2)
+            ax3.plot([x_sel], [y_o], "*", color=c_or, markersize=9.0, label=f"{tag} Free-Sel ({x_sel:.1f}n)")
+            ax3.plot([x_att], [y_o], "*", color=c_or, markerfacecolor="white", markersize=9.0, label=f"{tag} Oracle Att ({x_att:.1f}n)")
+    ax3.set_xlabel("Episode Search Nodes (Selected vs. Attempted)")
+    ax3.set_ylabel("Expected Net Return (%)")
+    ax3.set_title("Phase B6.2: VoC vs. Uniform & Oracle Work", fontsize=10.6)
+    ax3.legend(loc="center right", bbox_to_anchor=(0.99, 0.49), fontsize=6.4, ncol=1)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES / "phase_b5_3_unknown_and_b6_2_voc.png")
+    plt.close(fig)
+
+
+def plot_phase_b5_3_prereg_replication() -> None:
+    p_rep = RESULTS / "phase_b5_3_unknown" / "rep_8x8_cold_256.csv"
+    p_ps = RESULTS / "phase_b5_3_unknown" / "rep_8x8_cold_256_per_seed.csv"
+    p_cr = RESULTS / "phase_b5_3_unknown" / "cross_row_trust_audit.csv"
+    p_lp = RESULTS / "phase_b5_3_unknown" / "hybrid_latency_profile.json"
+    if not (p_rep.exists() and p_ps.exists() and p_cr.exists()):
+        return
+
+    rep_rows = load_csv(p_rep)
+    ps_rows = load_csv(p_ps)
+    cr_rows = [r for r in load_csv(p_cr) if r.get("regime") == "budget_valid_3of4"]
+    lp = json.loads(p_lp.read_text(encoding="utf-8")) if p_lp.exists() else None
+
+    rep_map = {(r["cohort"], r["method"]): r for r in rep_rows}
+    wide_ret = float(rep_map[("classical", "exact_marg_wide_srch12")]["expected_return"]) * 100
+    dp_ret = float(rep_map[("classical", "exact_unknown_dp")]["expected_return"]) * 100
+    new5_ret = float(rep_map[("prereg_new_5seeds", "hybrid_blind_marg_srch12")]["expected_return"]) * 100
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(17.8, 5.2), dpi=160)
+
+    from matplotlib.patches import Patch
+
+    # Panel A: Pre-Registered 8-Seed Accuracy on Locked N=256 (3 Exploratory + 5 Brand-New Seeds)
+    seeds = [f"s{r['seed']}" for r in ps_rows]
+    vals = [float(r["hybrid_blind_marg_srch12_ret"]) * 100 for r in ps_rows]
+    colors = ["#2563eb" if r["cohort"] == "exploratory" else "#7c3aed" for r in ps_rows]
+    x1 = np.arange(len(seeds))
+    bars = ax1.bar(x1, vals, width=0.62, color=colors, edgecolor="#1e293b", linewidth=0.5, zorder=2)
+    l_wide = ax1.axhline(wide_ret, color="#0d9488", ls="--", lw=1.7, zorder=3, label=f"Classical Wide ({wide_ret:.2f}%)")
+    l_mean = ax1.axhline(new5_ret, color="#7c3aed", ls=":", lw=1.5, zorder=3, label=f"New 5-Seed Mean ({new5_ret:.2f}%)")
+    l_dp = ax1.axhline(dp_ret, color="#15803d", ls="-.", lw=1.4, zorder=3, label=f"Exact Unknown-ε DP ({dp_ret:.2f}%)")
+    for idx_v, v in enumerate(vals):
+        y_off = 0.14 if abs(v - new5_ret) < 0.15 else 0.05
+        ax1.text(idx_v, v + y_off, f"{v:.2f}", ha="center", va="bottom", fontsize=7.5, zorder=5,
+                 bbox=dict(boxstyle="round,pad=0.10", facecolor="white", edgecolor="none", alpha=0.82))
+    handles1 = [
+        l_wide,
+        l_mean,
+        l_dp,
+        Patch(facecolor="#2563eb", edgecolor="#1e293b", label="Exploratory Seeds (11..33)"),
+        Patch(facecolor="#7c3aed", edgecolor="#1e293b", label="Pre-Reg New Seeds (44..88)"),
+    ]
+    ax1.set_xticks(x1)
+    ax1.set_xticklabels(seeds, fontsize=8.4)
+    ax1.set_ylim(39.8, 44.9)
+    ax1.set_ylabel("Expected Identification Accuracy (%)")
+    ax1.set_title("8×8 Cold Locked N=256: 8/8 Seeds Beat Wide", fontsize=10.5)
+    ax1.legend(handles=handles1, loc="upper right", fontsize=6.6, ncol=2)
+
+    # Panel B: Budget-Valid (3-of-4) Causal Cross-Row Intervention Across All 8 Seeds
+    cr_by_s = {int(r["seed"]): r for r in cr_rows}
+    s_ids = [int(r["seed"]) for r in ps_rows]
+    x2 = np.arange(len(s_ids))
+    w2 = 0.36
+    pr_d = [float(cr_by_s[s]["delta_probe_cond"]) for s in s_ids]
+    rp_d = [-float(cr_by_s[s]["delta_row0_reprobe_rate_cond"]) for s in s_ids]  # + = re-probes more when contradicted
+    ax2.bar(x2 - 0.5 * w2, pr_d, w2, color=["#dc2626" if v < 0 else "#2563eb" for v in pr_d], edgecolor="#1e293b", linewidth=0.4)
+    ax2.bar(x2 + 0.5 * w2, rp_d, w2, color="#059669", edgecolor="#1e293b", linewidth=0.4)
+    ax2.axhline(0.0, color="#334155", lw=1.0)
+    l_ex = ax2.axhline(float(cr_by_s[s_ids[0]]["delta_exact_cond"]), color="#15803d", ls="--", lw=1.3, label="Exact Bayes Δ (+0.144)")
+    handles2 = [
+        l_ex,
+        Patch(facecolor="#2563eb", edgecolor="#1e293b", label="Probe Δ > 0 (7/8 seeds)"),
+        Patch(facecolor="#dc2626", edgecolor="#1e293b", label="Probe Δ < 0 (s33 inverted)"),
+        Patch(facecolor="#059669", edgecolor="#1e293b", label="Planner Δ Re-probe (8/8 > 0)"),
+    ]
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels([f"s{s}" for s in s_ids], fontsize=8.4)
+    ax2.set_ylim(-0.08, 0.28)
+    ax2.set_ylabel("Conditional Effect (1,072/2,048 Informative)")
+    ax2.set_title("Budget-Valid (3/4) Cross-Row Readout & Action", fontsize=10.5)
+    ax2.legend(handles=handles2, loc="upper right", fontsize=6.6)
+
+    # Panel C: Matched End-to-End 1-Thread CPU Latency Distributions (Median + p95 Whiskers)
+    lat_entries = [
+        ("Marginal\n+S12", float(rep_map[("classical", "exact_marg_srch12")]["median_ms"]), float(rep_map[("classical", "exact_marg_srch12")]["p95_ms"]), "#0284c7"),
+        ("Wide\n+S12", float(rep_map[("classical", "exact_marg_wide_srch12")]["median_ms"]), float(rep_map[("classical", "exact_marg_wide_srch12")]["p95_ms"]), "#0d9488"),
+        ("Exact\nDP", float(rep_map[("classical", "exact_unknown_dp")]["median_ms"]), float(rep_map[("classical", "exact_unknown_dp")]["p95_ms"]), "#15803d"),
+        ("Hybrid\n8-Seed", float(rep_map[("all_8seeds", "hybrid_blind_marg_srch12")]["median_ms"]), float(rep_map[("all_8seeds", "hybrid_blind_marg_srch12")]["p95_ms"]), "#7c3aed"),
+    ]
+    if lp is not None:
+        lat_entries.append(("Root-Only\n(Diag)", float(lp["root_only_hybrid_median_ms"]), float(lp["root_only_hybrid_p95_ms"]), "#d97706"))
+    x3 = np.arange(len(lat_entries))
+    meds = [e[1] for e in lat_entries]
+    p95s = [e[2] for e in lat_entries]
+    cols3 = [e[3] for e in lat_entries]
+    bars3 = ax3.bar(x3, meds, width=0.55, color=cols3, edgecolor="#1e293b", linewidth=0.5, label="Median (ms)")
+    ax3.errorbar(x3, meds, yerr=[[0.0] * len(meds), [max(0.0, p - m) for p, m in zip(p95s, meds)]], fmt="none", ecolor="#0f172a", capsize=4, lw=1.4, label="p95 Upper")
+    for idx_b, (m_v, p_v) in enumerate(zip(meds, p95s)):
+        ax3.text(idx_b, p_v + 0.10, f"{m_v:.2f}\n(p95 {p_v:.2f})", ha="center", va="bottom", fontsize=7.1)
+    ax3.set_xticks(x3)
+    ax3.set_xticklabels([e[0] for e in lat_entries], fontsize=8.0)
+    ax3.set_ylim(0.0, max(p95s) * 1.28)
+    ax3.set_ylabel("1-Thread CPU Latency (ms, ↓ faster)")
+    ax3.set_title("Matched End-to-End CPU Latency (Median / p95)", fontsize=10.5)
+    ax3.legend(loc="upper left", fontsize=7.3)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES / "phase_b5_3_prereg_8seed_replication.png")
+    plt.close(fig)
+
+
+def plot_phase_b5_4_correlated() -> None:
+    p_c = RESULTS / "phase_b5_4_correlated" / "corr_confirm128.csv"
+    p_b = RESULTS / "phase_b5_4_correlated" / "corr_belief_metrics.csv"
+    p_cr = RESULTS / "phase_b5_4_correlated" / "corr_zero_obs_cross_row.csv"
+    if not (p_c.exists() and p_b.exists() and p_cr.exists()):
+        return
+
+    c_rows = load_csv(p_c)
+    b_rows = load_csv(p_b)
+    cr_rows = load_csv(p_cr)
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18.0, 5.2), dpi=160)
+
+    # Panel A: Locked N=128 Confirmation Across All 5 Correlated-Bank Suites (incl. BankGrid 0-Srch/S12/DP!)
+    lbls = [
+        r["suite"]
+        .replace("8x8_bank2_cold_b5", "8×8 Cold\n2-Bank b=5")
+        .replace("8x8_bank2_cal1_b4", "8×8 Cal-1\n2-Bank b=4")
+        .replace("8x8_cost_coupled_cal1_b4", "8×8 Cost-\nCoupled b=4")
+        .replace("12x12_zs_bank2_cal1_b4", "12×12 ZS\n2-Bank b=4")
+        .replace("9x9_zs_bank3_cal1_b4", "9×9 ZS\n3-Bank b=4")
+        for r in c_rows
+    ]
+    x1 = np.arange(len(c_rows))
+    w1 = 0.125
+    ax1.bar(x1 - 2.5 * w1, [float(r["indep_marg_wide_voi_eig_srch12_ret"]) * 100 for r in c_rows], w1, color="#94a3b8", label="Indep Wide +S12")
+    ax1.bar(x1 - 1.5 * w1, [float(r["bankgrid_voi_eig_srch12_ret"]) * 100 for r in c_rows], w1, color="#0d9488", label="BankGrid +S12 (0 rates)")
+    ax1.bar(x1 - 0.5 * w1, [float(r["bankgrid_dp_ret"]) * 100 for r in c_rows], w1, color="#0284c7", label="BankGrid +DP (0 rates)")
+    ax1.bar(x1 + 0.5 * w1, [float(r["dp_free_corr_0search_ret"]) * 100 for r in c_rows], w1, color="#7c3aed", label="Neural 0-Srch (implicit prior)")
+    ax1.bar(x1 + 1.5 * w1, [float(r["learned_belief_1step_ret"]) * 100 for r in c_rows], w1, color="#d97706", label="LearnedBelief 1-Step")
+    ax1.bar(x1 + 2.5 * w1, [float(r["exact_joint_corr_dp_ret"]) * 100 for r in c_rows], w1, color="#15803d", label="Exact Joint Corr DP")
+    for idx_r, r in enumerate(c_rows):
+        y_n = float(r["dp_free_corr_0search_ret"]) * 100
+        d_bg = (float(r["dp_free_corr_0search_ret"]) - float(r["bankgrid_voi_eig_srch12_ret"])) * 100
+        clr = "#5b21b6" if d_bg >= 0 else "#dc2626"
+        ax1.text(
+            idx_r + 0.5 * w1, y_n + 1.0, f"{d_bg:+.1f}", ha="center", va="bottom",
+            fontsize=6.5, color=clr, fontweight="bold", zorder=5,
+            bbox=dict(boxstyle="round,pad=0.08", facecolor="white", edgecolor="none", alpha=0.85),
+        )
+    ax1.set_xticks(x1)
+    ax1.set_xticklabels(lbls, fontsize=7.6)
+    ax1.set_ylim(25, 79)
+    ax1.set_ylabel("Expected Identification Accuracy (%)")
+    ax1.set_title("Phase B5.4 Locked N=128: Neural vs. BankGrid & DP (Δ vs BG+S12)", fontsize=9.8)
+    ax1.legend(loc="upper right", fontsize=6.1, ncol=2)
+
+    # Panel B: Zero-Observation Cross-Row Trust AUC (One-Row Bayes = 0.500!) + Causal Action Shift
+    b_suites = [
+        ("8x8_bank2_cold_t3", "8×8 Cold\n2-Bank"),
+        ("8x8_bank2_cal1_t2", "8×8 Cal-1\n2-Bank"),
+        ("12x12_zs_bank2_cal1_t3", "12×12 ZS\n2-Bank"),
+        ("9x9_zs_bank3_cal1_t3", "9×9 ZS\n3-Bank"),
+    ]
+    x2 = np.arange(len(b_suites))
+    w2 = 0.24
+    c_auc = [float(np.mean([float(r["unobs_ctrl_auc"]) for r in b_rows if r["suite"] == k])) for k, _ in b_suites]
+    p_auc = [float(np.mean([float(r["unobs_probe_auc"]) for r in b_rows if r["suite"] == k])) for k, _ in b_suites]
+    e_auc = [float(np.mean([float(r["unobs_exact_auc"]) for r in b_rows if r["suite"] == k])) for k, _ in b_suites]
+    ax2.bar(x2 - w2, c_auc, w2, color="#94a3b8", label="Untrained Control")
+    bp2 = ax2.bar(x2, p_auc, w2, color="#7c3aed", label="Frozen Probe (0 obs on row!)")
+    be2 = ax2.bar(x2 + w2, e_auc, w2, color="#15803d", label="Exact Joint Bayes")
+    ax2.bar_label(bp2, fmt="%.2f", padding=2, fontsize=7.3)
+    ax2.bar_label(be2, fmt="%.2f", padding=2, fontsize=7.3)
+    ax2.axhline(0.50, color="#dc2626", ls="--", lw=1.4, label="One-Row Bayes (Exact 0.50)")
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels([l for _, l in b_suites], fontsize=8.0)
+    ax2.set_ylim(0.40, 1.12)
+    ax2.set_ylabel("Unobserved-Row Trust ROC-AUC (↑ better)")
+    ax2.set_title("Zero-Obs Cross-Row Trust (Action Shift +79–98%)", fontsize=10.2)
+    ax2.legend(loc="upper left", fontsize=6.7, ncol=2)
+
+    # Panel C: Matched 1-Thread CPU Median Latency (Log-Scale ms) Including Fast-Table BankGrid!
+    lat_suites = [
+        ("8x8_bank2_cold_b5", "8×8 Cold\n2-Bank b=5"),
+        ("12x12_zs_bank2_cal1_b4", "12×12 ZS\n2-Bank b=4"),
+        ("9x9_zs_bank3_cal1_b4", "9×9 ZS\n3-Bank b=4"),
+    ]
+    c_map = {r["suite"]: r for r in c_rows}
+    x3 = np.arange(len(lat_suites))
+    w3 = 0.19
+    m_bg0 = [float(c_map[k]["bankgrid_0search_med_ms"]) for k, _ in lat_suites]
+    m_bg12 = [float(c_map[k]["bankgrid_voi_eig_srch12_med_ms"]) for k, _ in lat_suites]
+    m_nn = [float(c_map[k]["dp_free_corr_0search_med_ms"]) for k, _ in lat_suites]
+    m_dp = [float(c_map[k]["exact_joint_corr_dp_med_ms"]) for k, _ in lat_suites]
+    ax3.bar(x3 - 1.5 * w3, m_bg0, w3, color="#94a3b8", label="BankGrid 0-Srch")
+    ax3.bar(x3 - 0.5 * w3, m_bg12, w3, color="#0d9488", label="BankGrid +S12")
+    ax3.bar(x3 + 0.5 * w3, m_nn, w3, color="#7c3aed", label="Neural 0-Srch")
+    ax3.bar(x3 + 1.5 * w3, m_dp, w3, color="#15803d", label="Exact Joint DP")
+    for i_s, (vb, vn, vd) in enumerate(zip(m_bg12, m_nn, m_dp)):
+        ax3.text(i_s - 0.5 * w3, vb * 1.16, f"{vb:.1f}", ha="center", va="bottom", fontsize=6.6, color="#0f766e")
+        ax3.text(i_s + 0.5 * w3, vn * 1.16, f"{vn:.1f}", ha="center", va="bottom", fontsize=6.8, color="#5b21b6", fontweight="bold")
+        ax3.text(i_s + 1.5 * w3, vd * 1.12, f"{vd:.1f}ms\n({vd/vn:.1f}×)", ha="center", va="bottom", fontsize=6.6, color="#15803d")
+    ax3.set_yscale("log")
+    ax3.set_ylim(0.15, 520.0)
+    ax3.set_xticks(x3)
+    ax3.set_xticklabels([l for _, l in lat_suites], fontsize=8.0)
+    ax3.set_ylabel("1-Thread CPU Median Latency (ms, log ↓)")
+    ax3.set_title("Matched 1-Thread CPU Latency: BankGrid vs. Neural0 vs. DP", fontsize=9.8)
+    ax3.legend(loc="upper right", fontsize=6.6, ncol=2)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES / "phase_b5_4_correlated_banks.png")
+    plt.close(fig)
+
+
 def main() -> int:
     FIGURES.mkdir(parents=True, exist_ok=True)
     setup_style()
@@ -467,6 +875,10 @@ def main() -> int:
     plot_phase_b()
     plot_phase_b1_audit()
     plot_phase_b2_b3()
+    plot_phase_b4_b5_b6()
+    plot_phase_b5_3_and_b6_2()
+    plot_phase_b5_3_prereg_replication()
+    plot_phase_b5_4_correlated()
     plot_phase_c()
     plot_phase_de()
     print(f"Saved figures to {FIGURES}")

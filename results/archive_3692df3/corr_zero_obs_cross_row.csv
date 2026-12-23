@@ -1,0 +1,6 @@
+seed,regime,budget_valid,budget_spent,budget_remaining,n_boards,delta_one_row_max_abs,exact_trust_corrob,exact_trust_contra,delta_exact_mean,probe_trust_corrob,probe_trust_contra,delta_probe_mean,probe_sign_concordance,pick_target_bank_corrob,pick_target_bank_contra,delta_pick_target_bank,any_action_change_rate
+11,zero_obs_budget_valid_3of5,True,3,2,1024,0.0,0.649,0.0823,0.5668,0.5151,0.4234,0.0917,0.832,0.9258,0.001,0.9248,0.9492
+22,zero_obs_budget_valid_3of5,True,3,2,1024,0.0,0.649,0.0823,0.5668,0.5974,0.1692,0.4282,1.0,0.7881,0.0,0.7881,0.8936
+33,zero_obs_budget_valid_3of5,True,3,2,1024,0.0,0.649,0.0823,0.5668,0.5868,0.1456,0.4412,1.0,0.958,0.0,0.958,0.9727
+44,zero_obs_budget_valid_3of5,True,3,2,1024,0.0,0.649,0.0823,0.5668,0.6147,0.2546,0.3601,1.0,0.9746,0.0,0.9746,0.9873
+55,zero_obs_budget_valid_3of5,True,3,2,1024,0.0,0.649,0.0823,0.5668,0.6124,0.0917,0.5207,1.0,0.9336,0.0,0.9336,0.9639

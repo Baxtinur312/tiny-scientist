@@ -1,0 +1,91 @@
+{
+  "all_passed": true,
+  "passed_count": 12,
+  "total_gates": 12,
+  "gates": [
+    {
+      "gate_id": "G1",
+      "title": "Sampler & Regime Coverage Fuzzing",
+      "passed": true,
+      "elapsed_sec": 0.141,
+      "details": "All 4 mixed_regimes modes observed at batch sizes n={1,2,3,4}; deterministic depths={0,1,2} verified."
+    },
+    {
+      "gate_id": "G2",
+      "title": "Holdout Disjointness & Leakage Guard",
+      "passed": true,
+      "elapsed_sec": 6.445,
+      "details": "53/53 sealed 5x8 puzzles caught (0 residual), 0 Boolean cross-split collisions, clean manifest verified."
+    },
+    {
+      "gate_id": "G3",
+      "title": "Equal-Board Evaluation Denominator Parity",
+      "passed": true,
+      "elapsed_sec": 0.001,
+      "details": "100% equal-board DP parity across all 6 B5 suites; all 3 B6 modes committed in CSV."
+    },
+    {
+      "gate_id": "G4",
+      "title": "Strongest Classical Baselines Present",
+      "passed": true,
+      "elapsed_sec": 0.0,
+      "details": "All strongest classical baselines (VOI+Search12, IG+Search12, BnB-UB, DP-free vs. Distilled) present."
+    },
+    {
+      "gate_id": "G5",
+      "title": "Strict Node & Zero-Slack Wall-Clock Budgets",
+      "passed": true,
+      "elapsed_sec": 0.059,
+      "details": "0 node overruns across deterministic 32x32 b=5, noisy 12x12, and committed b3_anytime.csv (0% wall-clock slack)."
+    },
+    {
+      "gate_id": "G6",
+      "title": "Adversarial Mathematical Counterexample Fuzzer",
+      "passed": true,
+      "elapsed_sec": 0.024,
+      "details": "0 admissibility/losslessness counterexamples in 90 random boards; all 4 explicit edge-case counterexamples verified."
+    },
+    {
+      "gate_id": "G7",
+      "title": "Architecture Equivariance & Memory Scaling",
+      "passed": true,
+      "elapsed_sec": 0.015,
+      "details": "Exact row/col equivariance + STOP/value invariance (<1e-5) and Pairwise chunk equivalence (<1e-6) verified."
+    },
+    {
+      "gate_id": "G8",
+      "title": "RNG Decoupling & Checkpoint Determinism",
+      "passed": true,
+      "elapsed_sec": 0.089,
+      "details": "Decoupled RSI RNG bit-identical; checkpoint round-trip bit-exact (6 persisted local .pt verified)."
+    },
+    {
+      "gate_id": "G9",
+      "title": "README-to-Artifact Traceability & Overclaim Guard",
+      "passed": true,
+      "elapsed_sec": 0.001,
+      "details": "All 16 README artifact links exist & non-empty; 0 retracted overclaims detected."
+    },
+    {
+      "gate_id": "G10",
+      "title": "Static DP-Free Purity & Paired Bootstrap CIs",
+      "passed": true,
+      "elapsed_sec": 0.025,
+      "details": "Static AST check confirmed 0 DP/exact-Bayes calls across B1/B5.2/B5.3 DP-free training; paired 95% CIs verified."
+    },
+    {
+      "gate_id": "G11",
+      "title": "Active STOP, Value-Head & Unknown-Eps Invariants",
+      "passed": true,
+      "elapsed_sec": 0.008,
+      "details": "Active STOP verified (lam=0.12 DP cost 2.16, ES 92.1%; lam=0 ES 0.0%); value_head & B5.3 unknown-eps parity OK."
+    },
+    {
+      "gate_id": "G12",
+      "title": "Per-Step Caps, Strict Deadlines & B6.2 VoC Audit",
+      "passed": true,
+      "elapsed_sec": 0.001,
+      "details": "0 per-step node violations across B5.2/B6.1/B5.3/B6.2; >=90% strict 0.5/1.5ms B3 feasibility; B6.2 VoC verified."
+    }
+  ]
+}

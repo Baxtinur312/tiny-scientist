@@ -132,7 +132,10 @@ class SearchResult:
     pruned_branches: int
     wall_ms: float
     exact: bool
+    budget_feasible: bool = True
     root_scores: dict[int, int] | None = None
+    planner_wall_ms: float = 0.0
+    whole_call_wall_ms: float = 0.0
 
     @property
     def accuracy(self) -> float:
@@ -271,7 +274,11 @@ def solve_exact_dp(
         return best_val
 
     root_scores: dict[int, int] | None = None
-    if record_root_scores:
+    if n_cols <= 1:
+        opt_val = n_cols
+        if record_root_scores:
+            root_scores = {}
+    elif record_root_scores:
         root_scores = {}
         best_val = 0
         best_r = -1
@@ -308,6 +315,8 @@ def solve_exact_dp(
         wall_ms=wall_ms,
         exact=True,
         root_scores=root_scores,
+        planner_wall_ms=wall_ms,
+        whole_call_wall_ms=wall_ms,
     )
 
 
@@ -332,7 +341,7 @@ def _solve_exact_k1(s: int, b: int, row_masks: list[int], costs: list[int], n: i
     return best_val, best_r
 
 
-def solve_bnb(
+def plan_bnb(
     m: torch.Tensor,
     cost: torch.Tensor,
     budget: int = 4,
@@ -342,18 +351,24 @@ def solve_bnb(
     time_limit_ms: float | None = None,
     include_external_ms: float = 0.0,
 ) -> SearchResult:
-    """Safe Admissible Branch-and-Bound solver with exact k<=1 leaf cutoff and provable pruning.
+    """Timed Admissible Branch-and-Bound planner (returns policy WITHOUT post-search evaluation scoring).
 
     Properties:
+      - Separates timed planning (`plan_bnb`) from offline policy-tree scoring (`execute_policy_tree`).
+      - Derives `budget_feasible` strictly from the actual end-of-call elapsed wall-clock time
+        including `include_external_ms` (`wall_ms <= time_limit_ms`).
       - When `max_nodes is None` and `time_limit_ms is None`, guaranteed 100% LOSSLESS (matches exact DP).
-      - Move ordering (`natural`, `entropy`, `ub_peeling`, or `root_priority` from a neural head)
-        ONLY affects the order in which probes are explored — pruning NEVER drops a probe unless
-        the mathematically valid upper bound `ub0 + ub1 <= best_val` proves it cannot improve the result.
-      - When `max_nodes` or `time_limit_ms` is set, runs as an anytime search that safely falls back
-        to fast `ub_peeling` heuristic rollouts once the node/time budget expires.
+      - Strict computational budget invariant: `nodes_expanded <= max_nodes` enforced BEFORE both
+        interior and `k_eff == 1` leaf expansions.
     """
     t0 = time.perf_counter()
-    deadline = (t0 + (time_limit_ms - include_external_ms) / 1000.0) if time_limit_ms is not None else None
+    ext_infeasible = time_limit_ms is not None and include_external_ms > time_limit_ms
+    # Reserve a 0.06ms unwind cushion so stack exit + result return finishes strictly before `time_limit_ms`
+    soft_deadline = (
+        t0 + max(0.0, (time_limit_ms - include_external_ms) - 0.06) / 1000.0
+        if time_limit_ms is not None
+        else None
+    )
     row_masks, costs, n_cols = extract_board_bitmasks(m, cost)
     n_rows = len(row_masks)
     full_mask = (1 << n_cols) - 1
@@ -366,7 +381,7 @@ def solve_bnb(
     truncated = False
 
     def rollout_lower_bound(s: int, b: int) -> int:
-        """Fast O(b * R) anytime lower bound using `ub_peeling` when search budget is exhausted."""
+        """Fast O(b * R) anytime lower bound using `ub_peeling` when node budget is exhausted."""
         n = s.bit_count()
         if n <= 1:
             return n
@@ -391,6 +406,15 @@ def solve_bnb(
         hit = memo.get(key)
         if hit is not None:
             return hit
+
+        # Enforce strict wall-clock deadline (instant unwind, zero extra rollout overhead!)
+        if soft_deadline is not None and (ext_infeasible or time.perf_counter() >= soft_deadline):
+            truncated = True
+            return 0
+        # Enforce strict node budget BEFORE any expansion (including k_eff == 1 leaves!)
+        if max_nodes is not None and nodes >= max_nodes:
+            truncated = True
+            return rollout_lower_bound(s, b)
 
         # Gather non-constant affordable candidates + tighten k_eff for this state
         avail_costs: list[int] = []
@@ -432,7 +456,7 @@ def solve_bnb(
             memo[key] = 0
             return 0
 
-        # Exact O(R) leaf solver when at most 1 probe remains affordable!
+        # Exact O(R) leaf solver when at most 1 probe remains affordable (counts toward max_nodes!)
         if k_eff == 1:
             nodes += 1
             best_val, best_r = _solve_exact_k1(s, b, row_masks, costs, n, parent_ub)
@@ -440,15 +464,6 @@ def solve_bnb(
             if best_r >= 0:
                 policy[key] = best_r
             return best_val
-
-        # Check anytime search limits (always expand root at least partially)
-        if not is_root:
-            if max_nodes is not None and nodes >= max_nodes:
-                truncated = True
-                return rollout_lower_bound(s, b)
-            if deadline is not None and (nodes & 7) == 0 and time.perf_counter() >= deadline:
-                truncated = True
-                return rollout_lower_bound(s, b)
 
         nodes += 1
 
@@ -489,13 +504,17 @@ def solve_bnb(
         if ordering != "natural" or (is_root and root_priority is not None):
             scored.sort(key=lambda x: x[0], reverse=True)
 
+        # Record top-ordered fallback immediately so instant deadline unwind always has a legal action
+        if scored:
+            policy.setdefault(key, scored[0][1])
+
         best_val = 0
         best_r = -1
         for _, r, c, s1, n1, n0, ub1, ub0 in scored:
-            if is_root and max_nodes is not None and nodes >= max_nodes and best_r >= 0:
+            if soft_deadline is not None and time.perf_counter() >= soft_deadline:
                 truncated = True
                 break
-            if is_root and deadline is not None and best_r >= 0 and time.perf_counter() >= deadline:
+            if is_root and max_nodes is not None and nodes >= max_nodes and best_r >= 0:
                 truncated = True
                 break
 
@@ -510,17 +529,23 @@ def solve_bnb(
             # Solve smaller branch first for faster tighter pruning of the larger branch
             if n1 <= n0:
                 v_small = solve(s1, nb, False)
+                if soft_deadline is not None and truncated:
+                    break
                 if v_small + ub0 <= best_val:
                     pruned += 1
                     continue
                 v_large = solve(s0, nb, False)
             else:
                 v_small = solve(s0, nb, False)
+                if soft_deadline is not None and truncated:
+                    break
                 if v_small + ub1 <= best_val:
                     pruned += 1
                     continue
                 v_large = solve(s1, nb, False)
 
+            if soft_deadline is not None and truncated:
+                break
             val = v_small + v_large
             if val > best_val:
                 best_val = val
@@ -536,24 +561,73 @@ def solve_bnb(
         return best_val
 
     opt_val = solve(full_mask, budget, True)
+    assert max_nodes is None or nodes <= max_nodes, f"Node budget violation: {nodes} > {max_nodes}"
+    best_first = policy.get((full_mask, budget), -1)
     wall_ms = (time.perf_counter() - t0) * 1000.0 + include_external_ms
-
-    # If anytime truncated, compute exact executed policy accuracy over all secrets
-    if truncated:
-        exec_acc = execute_policy_tree(row_masks, costs, n_cols, budget, policy, "ub_peeling")
-        ident = round(exec_acc * n_cols)
-    else:
-        ident = opt_val
-
+    feasible = (time_limit_ms is None) or (not ext_infeasible and wall_ms <= time_limit_ms)
     return SearchResult(
-        identifiable=ident,
+        identifiable=opt_val,
         n_cols=n_cols,
-        best_first_row=policy.get((full_mask, budget), -1),
+        best_first_row=best_first,
         policy=policy,
         nodes_expanded=nodes,
         pruned_branches=pruned,
         wall_ms=wall_ms,
         exact=not truncated,
+        budget_feasible=feasible,
+        planner_wall_ms=wall_ms,
+        whole_call_wall_ms=wall_ms,
+    )
+
+
+def solve_bnb(
+    m: torch.Tensor,
+    cost: torch.Tensor,
+    budget: int = 4,
+    ordering: str = "ub_peeling",
+    root_priority: list[float] | None = None,
+    max_nodes: int | None = None,
+    time_limit_ms: float | None = None,
+    include_external_ms: float = 0.0,
+) -> SearchResult:
+    """Plan via `plan_bnb` and score truncated policies separately via `execute_policy_tree`.
+
+    Exposes BOTH `planner_wall_ms` (timed planning only) and `whole_call_wall_ms` (full function
+    duration including policy-tree evaluation). `wall_ms` and `budget_feasible` reflect the honest
+    whole-call elapsed time including `include_external_ms`.
+    """
+    t_outer = time.perf_counter()
+    planned = plan_bnb(
+        m,
+        cost,
+        budget=budget,
+        ordering=ordering,
+        root_priority=root_priority,
+        max_nodes=max_nodes,
+        time_limit_ms=time_limit_ms,
+        include_external_ms=include_external_ms,
+    )
+    if planned.exact:
+        ident = planned.identifiable
+    else:
+        row_masks, costs, n_cols = extract_board_bitmasks(m, cost)
+        exec_acc = execute_policy_tree(row_masks, costs, n_cols, budget, planned.policy, "ub_peeling")
+        ident = round(exec_acc * n_cols)
+
+    whole_ms = (time.perf_counter() - t_outer) * 1000.0 + include_external_ms
+    whole_feasible = (time_limit_ms is None) or (whole_ms <= time_limit_ms)
+    return SearchResult(
+        identifiable=ident,
+        n_cols=planned.n_cols,
+        best_first_row=planned.best_first_row,
+        policy=planned.policy,
+        nodes_expanded=planned.nodes_expanded,
+        pruned_branches=planned.pruned_branches,
+        wall_ms=whole_ms,
+        exact=planned.exact,
+        budget_feasible=whole_feasible,
+        planner_wall_ms=planned.planner_wall_ms,
+        whole_call_wall_ms=whole_ms,
     )
 
 

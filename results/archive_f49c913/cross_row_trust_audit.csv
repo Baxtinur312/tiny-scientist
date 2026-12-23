@@ -1,0 +1,4 @@
+seed,n_boards,n_informative_shift,delta_one_row_max_abs,exact_trust_corrob,exact_trust_contra,delta_exact_mean,probe_trust_corrob,probe_trust_contra,delta_probe_mean,probe_sign_concordance,probe_vs_exact_delta_r,delta_planner_logit_r0
+11,512,416,0.0,0.5737,0.3216,0.2521,0.543,0.465,0.078,0.7428,0.3112,-0.314
+22,512,416,0.0,0.5737,0.3216,0.2521,0.5437,0.5111,0.0326,0.5721,0.1295,-0.5128
+33,512,416,0.0,0.5737,0.3216,0.2521,0.5025,0.5994,-0.0969,0.1851,-0.4311,-0.1447

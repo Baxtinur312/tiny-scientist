@@ -24,6 +24,12 @@ jobs:
       - name: Run mathematical & architectural invariants
         run: pytest -v
 
+      - name: Run independent numerical, CI & board-digest verifier
+        run: python -m src.verify_paired_results
+
+      - name: Run full 12-gate adversarial pre-release audit
+        run: python -m src.audit_gate
+
       - name: Smoke test Phase A (1 seed, 32 steps) & web lab JS syntax
         run: |
           python -m src.train_belief --device cpu --arch axial --sampling twins --seeds 11 --steps 32 --every 32 --dev 64 --out /tmp/smoke_a

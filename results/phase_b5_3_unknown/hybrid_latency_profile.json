@@ -1,0 +1,19 @@
+{
+  "n_boards": 64,
+  "seed_profiled": 11,
+  "full_hybrid_mean_ret": 0.42634,
+  "full_hybrid_mean_ms": 3.625,
+  "full_hybrid_median_ms": 3.607,
+  "full_hybrid_p95_ms": 4.0,
+  "breakdown_belief_net_ms": 1.683,
+  "breakdown_planner_net_ms": 1.339,
+  "breakdown_search_tree_ms": 0.603,
+  "breakdown_belief_pct": 46.4,
+  "breakdown_planner_pct": 36.9,
+  "breakdown_search_pct": 16.6,
+  "root_only_hybrid_mean_ret": 0.42778,
+  "root_only_hybrid_mean_ms": 1.247,
+  "root_only_hybrid_median_ms": 1.197,
+  "root_only_hybrid_p95_ms": 1.356,
+  "speedup_root_only_vs_full": 2.91
+}

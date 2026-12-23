@@ -1,0 +1,5 @@
+suite,n_boards,seed,old_marg_voi_ret,old_wide_voi_ret,voi_eig_tie_k3_ret,voi_eig_tie_k3_med_ms,voi_eig_tie_wide_ret,voi_eig_tie_wide_med_ms,prev_neural_hybrid_ret,exact_dp_ret,exact_dp_med_ms
+6x6_cold_confirm128,128,2950001,0.54519,0.55624,0.56781,1.594,0.56864,2.803,0.55952,0.57092,18.062
+8x8_cold_rep256,256,7100001,0.4093,0.41432,0.43025,0.799,0.43219,1.17,0.42242,0.43514,2.113
+12x12_cold_diag64,64,890001,0.34236,0.34759,0.35809,1.724,0.35778,3.443,-1.0,0.36582,9.483
+16x16_cold_diag32,32,890002,0.30245,0.3068,0.32951,2.911,0.32998,7.061,-1.0,0.33415,29.596

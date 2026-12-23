@@ -1,0 +1,91 @@
+{
+  "all_passed": true,
+  "passed_count": 12,
+  "total_gates": 12,
+  "gates": [
+    {
+      "gate_id": "G1",
+      "title": "Sampler & Regime Coverage Fuzzing",
+      "passed": true,
+      "elapsed_sec": 0.093,
+      "details": "All 4 mixed_regimes modes observed at batch sizes n={1,2,3,4}; deterministic depths={0,1,2} verified."
+    },
+    {
+      "gate_id": "G2",
+      "title": "Holdout Disjointness & Leakage Guard",
+      "passed": true,
+      "elapsed_sec": 6.423,
+      "details": "53/53 sealed 5x8 puzzles caught (0 residual), 0 Boolean cross-split collisions, clean manifest verified."
+    },
+    {
+      "gate_id": "G3",
+      "title": "Equal-Board Evaluation Denominator Parity",
+      "passed": true,
+      "elapsed_sec": 3.359,
+      "details": "100% equal-board DP parity across all 6 B5 suites + full numerical/replay verification (27 digests, 358 means, 264 board CIs, 39 crossed CIs, 10 seed-t CIs, 76 classical replays, 16 neural ckpt replays)."
+    },
+    {
+      "gate_id": "G4",
+      "title": "Strongest Classical Baselines Present",
+      "passed": true,
+      "elapsed_sec": 0.003,
+      "details": "All strongest classical baselines (VOI+Search12, BnB-UB, B5.3 split-entropy/wide/one-row Bayes, B5.4 BankGrid 0-srch/S12/DP) present."
+    },
+    {
+      "gate_id": "G5",
+      "title": "Strict Node & Zero-Slack Wall-Clock Budgets",
+      "passed": true,
+      "elapsed_sec": 0.087,
+      "details": "0 node overruns across deterministic 32x32 b=5, noisy 12x12, and committed b3_anytime.csv (0% wall-clock slack)."
+    },
+    {
+      "gate_id": "G6",
+      "title": "Adversarial Mathematical Counterexample Fuzzer",
+      "passed": true,
+      "elapsed_sec": 0.022,
+      "details": "0 admissibility/losslessness counterexamples in 90 random boards; all 4 explicit edge-case counterexamples verified."
+    },
+    {
+      "gate_id": "G7",
+      "title": "Architecture Equivariance & Memory Scaling",
+      "passed": true,
+      "elapsed_sec": 0.006,
+      "details": "Exact row/col equivariance + STOP/value invariance (<1e-5) and Pairwise chunk equivalence (<1e-6) verified."
+    },
+    {
+      "gate_id": "G8",
+      "title": "RNG Decoupling & Checkpoint Determinism",
+      "passed": true,
+      "elapsed_sec": 0.087,
+      "details": "Decoupled RSI RNG bit-identical; temp round-trip bit-exact; 51/51 hashed .pt verified locally (6 B4/B5 reloaded)."
+    },
+    {
+      "gate_id": "G9",
+      "title": "README-to-Artifact Traceability & Overclaim Guard",
+      "passed": true,
+      "elapsed_sec": 0.001,
+      "details": "All 29 README artifact links exist & non-empty; live B5.3/B5.4 README-to-CSV numbers match; 0 retracted overclaims."
+    },
+    {
+      "gate_id": "G10",
+      "title": "Static DP-Free Purity & Paired Bootstrap CIs",
+      "passed": true,
+      "elapsed_sec": 0.784,
+      "details": "Static AST + runtime monkeypatch purity traps passed; 266 numeric 95% CIs strictly validated."
+    },
+    {
+      "gate_id": "G11",
+      "title": "Active STOP, Value-Head & Unknown-Eps Invariants",
+      "passed": true,
+      "elapsed_sec": 0.001,
+      "details": "Active STOP verified (lam=0.12 DP cost 2.16, lam=0 ES 0.0%); value_head, B5.3 8-seed dual audit & B5.4 5-seed zero-obs/DP-decomp/probe-refit audits OK."
+    },
+    {
+      "gate_id": "G12",
+      "title": "Per-Step Caps, Strict Deadlines & B6.2 VoC Audit",
+      "passed": true,
+      "elapsed_sec": 0.001,
+      "details": "0 per-step node violations; required 0.5/1.5ms planner+whole-call timer rows present; honest oracle attempted-node accounting verified."
+    }
+  ]
+}
