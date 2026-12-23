@@ -1,6 +1,6 @@
 # TinyScientist Research Roadmap (Phases A → F)
 
-This document records the complete multi-stage research protocol and strict gate criteria separating **belief updating**, **active experimental planning**, **adaptive curricula**, and **bounded recursive self-improvement (RSI)**.
+This document records the complete multi-stage research protocol and strict gate criteria separating **belief updating**, **active experimental planning**, **mathematically grounded search**, **adaptive curricula**, and **bounded recursive self-improvement (RSI)**.
 
 ---
 
@@ -14,36 +14,43 @@ This document records the complete multi-stage research protocol and strict gate
 - **Plain RLOO (`prior = 0`, no entropy bonus):** Collapses across all 3 seeds to the local shortcut *"buy all four cheap probes"* (`64.94%`).
 - **Residual RLOO (`prior-scale = 8`, `G = 4`):** Freezes softmax near greedy at initialization (`85.61%`), producing zero improvement over the frozen heuristic.
 
-### Phase B1 — Upgraded Multi-Step Axial Planning (`✅ Active / Evaluated`)
-- Replaces the marginal-only head with **2 permutation-equivariant Axial Planning Blocks** (`~75K` params) over the frozen Phase A `(B, R, C, 64)` cell representations + `[cost, budget, legal, observed, col_belief, row_entropy]`.
-- Trained **100% planner-free (zero DP labels)** via **2-round all-depth Iterated Policy Improvement (`Q(s, a)` across $t \in \{0, 1, 2, 3\}$)** with paired preference ranking, followed by **`G = 8` entropy-regularized RLOO** fine-tuning.
+### Phase B1 — Mixed-Cost Planning & Matched-Budget Ablations (`✅ Mixed-Cost Verified / 🔍 Audit Corrected`)
+- Trained **100% planner-free (zero DP labels)** on top of frozen Phase A cell states via Policy Iteration + `G = 8` RLOO.
+- **5-seed verification (`pair_t0_37k`, `36.8K` params, `32,768` rollouts):** Beat learned greedy on **all 5 seeds** on 512 fresh mixed-cost boards (`87.37%` vs. `84.44%`, `+2.93 pp`) and 512 fresh OOD `XOR/Majority` boards (`86.21%` vs. `83.68%`, `+2.53 pp`).
+- **Audit corrections implemented:**
+  - Exact canonical holdout filter excluding all **53** sealed `5×8` balanced puzzles (52 held-out + Probe-B) via a dedicated replacement RNG stream, with persisted `best`/`final` checkpoints and split manifests.
+  - Documented that the 52 balanced puzzles collapse to **6 decision-equivalence classes** under reply-bit complementation (`[2, 3, 5, 9, 16, 17]`), where exact uniform-tiebreak greedy scores `79.23% / 89.62%` (`206/260`), and 5-seed `pair_t0_37k` narrows to `73.85% / 86.92%` (`+0.58 pp` vs. 5-seed learned greedy).
+  - Factorized chunked `PairwisePolicyHead.forward` eliminates the $O(B R^2 C)$ `[B, R, R, C, 70]` memory blowup while preserving bit-exact `state_dict` compatibility (`max_abs_diff < 3e-7`).
+
+### Phase B2 — Objective Alignment & Exact Endgame (`✅ Implemented & Verified`)
+- **Mathematical root cause:** Information gain (entropy) and unique singleton identification conflict whenever $|S| > 2^k$ (the under-budgeted identification regime). At $n=4, k=1$, a `2+2` split gives `1.00 bit` (`0%` ID) while `1+3` gives `0.81 bits` (`25%` ID). At $n=32, k=4$, a balanced `16+16` opening caps at `14` singletons while an asymmetric `8+24` peeling opening preserves the full $2^4 - 1 = 15$ ceiling.
+- **Unified solution:** Exact combinatorial upper bound $\mathrm{UB}(n, k) = \min(n, 2^k - [n > 2^k])$ drives BOTH zero-search $O(R)$ `ub_peeling` greedy AND exact `b ≤ 2` endgame solvers.
+
+### Phase B3 — Safe Admissible Branch-and-Bound & Latency Scaling (`✅ Implemented & Benchmarked`)
+- Replaces unsafe aggressive top-$k$ neural pruning (which drops all optimal openings on a majority of `32×32` boards) with **100% lossless Branch-and-Bound** using provably admissible `UB(n_0, k') + UB(n_1, k')` pre-pruning, smaller-branch-first mid-pruning, and exact `k ≤ 1` leaf resolution.
+- Benchmarks unordered Exact DP vs. Admissible B&B (`natural`, `entropy`, `ub_peeling`, `neural_pair_root`, `neural_axial_root`) on exact accuracy, nodes expanded, pruned branches, and single-threaded wall-clock latency across `8×8` through `32×32` (`budget ∈ {4, 5}`), plus anytime node-budgeted and fixed-latency curves.
+
+### Phase C & Phase D–E — Adaptive Curriculum & Bounded RSI (`⏸️ Paused Pending B4–B5`)
+- Completed honest null/inconclusive baselines (`uniform` led Phase C sealed splits; Phase D–E memory-reset control caught `+3.0–3.3 pp` archive confound; decoupled `bank_rng`/`pert_rng` RNG stream bug fixed in `src/train_rsi.py`).
+- **Decision:** Keep RSI formally paused until Phases B4–B5 produce non-trivial multi-regime neural policies and genuinely distinct teaching distributions with a working positive control.
 
 ---
 
-## Planned Research Stages (Gated Sequentially)
+## Next Research Stages (Gated Sequentially)
 
-### Phase C — Self-Directed Curriculum & Anti-Forgetting Replay (RQ2)
-Four matched-budget arms on disjoint 6-switch Boolean logic splits (AND/OR/NOT familiar vs. sealed XOR/Parity/Majority OOD, deduplicated by canonical 64-bit truth table and colored bipartite graph isomorphism):
+### Phase B4 — Variable-Size & Variable-Budget Pretraining + Value/Ranking Distillation
+- Train belief and planner heads natively across variable `(R, C, budget)` regimes (e.g., `6×6` to `32×32`, under-budgeted and ample-budgeted regimes) with objective-aligned singleton-peeling training targets (rollout-derived, zero DP labels).
+- Measure whether variable-size training closes the `32×32` neural ranking gap and improves anytime search under strict latency parity.
 
-| Arm | Fresh Uniform | Adaptive (Learning Progress) | Prioritized Historical Replay |
-| :--- | :---: | :---: | :---: |
-| `Uniform` | 100% | 0% | 0% |
-| `Challenger` | 60% | 40% | 0% |
-| `Archive` | 60% | 0% | 40% |
-| `Combined` | 20% | 40% | 40% |
+### Phase B5 — Noisy Observations & Probabilistic Belief Tracking (Where Exact Bitmask DP Breaks)
+- Introduce observation flip noise $\epsilon > 0$ and continuous/partial sensor observations where exact binary bitmask elimination is no longer lossless and exact POMDP DP becomes intractable (`O(R^b)` belief trees).
+- This defines the core regime where neural belief tracking + neural-guided search can genuinely beat classical exact solvers at matched wall-clock latency.
 
-- Direct forgetting metric: re-evaluate a fixed retention cohort every 64 updates to measure the fraction of previously solved episodes lost and regained.
-- Persistent AdamW state across all curriculum refreshes (fixing the optimizer-reset confounder discovered in our earlier audit).
+### Phase C2 / D2–E2 — Mature-Checkpoint Curriculum & Positive-Control RSI
+- Resume curriculum and recursive controller experiments ONLY after:
+  1. Parent controllers produce demonstrably distinct teaching schedules (verified via bank-disagreement logs),
+  2. A deliberate positive-control teacher is detected reliably above paired bootstrap noise, and
+  3. All evaluation passes disjointness, memory-reset, and matched-compute controls.
 
-### Phase D–E — Bounded Recursive Self-Improvement (`C0 → C1 → C2`)
-Separates the **Solver $S$** from a compact telemetry-conditioned **Curriculum Controller $C$** (~8–12 parameters mapping per-stratum success, learning-progress slope, staleness, zero-advantage rate, and remaining budget to stratum allocation weights, trained with **Common Random Numbers** to control variance):
-
-1. **Teacher Transfer Test:** Freeze $C_0, C_1, C_2$ and measure mean gain on identical freshly reset solvers:
-   $$F(C) = \mathbb{E}\bigl[S_{\text{after}}(C) - S_{\text{before}}\bigr], \qquad \Delta_{\text{teacher}} = F(C_2) - F(C_0)$$
-2. **Stronger Recursive Transfer Test:** Give frozen $C_0$ and $C_1$ identical copies of the *same* fresh child controller $C_{\text{fresh}}$ (equal compute budget, identical initial weights/optimizer/empty archive) and measure whether the child trained by $C_1$ becomes a stronger teacher on independent reset solvers:
-   $$\Delta_{\text{RSI}} = F\bigl(\text{child trained by } C_1\bigr) - F\bigl(\text{child trained by } C_0\bigr)$$
-3. **Memory-Reset Control:** Repeat with empty vs. shared vs. private archives to distinguish genuine improvement of the teaching procedure from retained board memory.
-
-### Phase F — Interpretability & Inference-Time Compute Scaling (RQ3 & RQ4)
-- **RQ3:** Model-based 1-step and depth-2 lookahead using the pretrained belief predictor at test time vs. single-pass `AxialPlanner` on an accuracy-vs-FLOPs Pareto frontier.
-- **RQ4:** Causal activation patching on paired counterfactual boards to verify whether internal posterior representations causally drive probe selection (beyond correlational linear probes).
+### Phase F — Real-World Active Learning / Robotics Deployment & Causal Interpretability
+- Apply uncertainty-aware experimental query selection to real active-sensing / robotic disambiguation tasks and run causal activation patching on internal belief/value representations.

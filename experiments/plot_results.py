@@ -374,12 +374,99 @@ def plot_phase_b1_audit() -> None:
     plt.close(fig)
 
 
+def plot_phase_b2_b3() -> None:
+    p_b2 = RESULTS / "phase_b2_b3" / "b2_endgame.csv"
+    p_b3 = RESULTS / "phase_b2_b3" / "b3_search.csv"
+    p_topk = RESULTS / "phase_b2_b3" / "b3_unsafe_topk.csv"
+    if not p_b2.exists() or not p_b3.exists():
+        return
+
+    b2_rows = load_csv(p_b2)
+    b3_rows = load_csv(p_b3)
+    topk_rows = load_csv(p_topk) if p_topk.exists() else []
+
+    # 3-panel figure:
+    #   (A) Phase B2 Objective Misalignment Recovery across 8x8..32x32 (budget=4)
+    #   (B) Phase B3 Lossless Exact Search Latency (ms, log scale) across sizes & budgets
+    #   (C) Phase B3 Unsafe Top-2 Neural Pruning Failure Rate vs. Admissible B&B (0%)
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(16.5, 4.9), dpi=160)
+
+    # Panel A: Budget=4 scaling curve (Objective Alignment & Exact Endgame)
+    b4 = [r for r in b2_rows if int(r["budget"]) == 4]
+    xs = np.arange(len(b4))
+    lbls = [r["board"] for r in b4]
+    ax1.plot(xs, [float(r["exact_dp"]) * 100 for r in b4], "o-", color="#15803d", lw=2.2, label="Exact DP Ceiling")
+    ax1.plot(xs, [float(r["ub_peeling_plus_b2"]) * 100 for r in b4], "s-", color="#059669", lw=2.0, label="UB-Peeling + Exact b≤2")
+    ax1.plot(xs, [float(r["ub_peeling_greedy"]) * 100 for r in b4], "D--", color="#0891b2", lw=1.8, label="UB-Peeling Greedy (0 search)")
+    ax1.plot(xs, [float(r["entropy_plus_b2"]) * 100 for r in b4], "^:", color="#2563eb", lw=1.8, label="Entropy + Exact b≤2")
+    ax1.plot(xs, [float(r["pair_5seed_plus_b2"]) * 100 for r in b4], "v-.", color="#7c3aed", lw=1.8, label="Pair 5-Seed + Exact b≤2")
+    ax1.plot(xs, [float(r["pair_5seed"]) * 100 for r in b4], "x--", color="#d97706", lw=1.6, label="Pure Neural Pair (8×8 trained)")
+    ax1.plot(xs, [float(r["entropy_greedy"]) * 100 for r in b4], "o:", color="#dc2626", lw=1.6, label="Pure Entropy Greedy")
+    ax1.set_xticks(xs)
+    ax1.set_xticklabels(lbls, fontsize=8.8)
+    ax1.set_ylim(-2, 104)
+    ax1.set_ylabel("Unique Identification Rate (%)")
+    ax1.set_title("Phase B2: Objective Alignment (Budget = 4)")
+    ax1.legend(loc="lower left", fontsize=7.2)
+
+    # Panel B: Lossless Exact Search Median Latency (ms, log scale)
+    configs = []
+    for r in b3_rows:
+        cfg = (r["board"], int(r["budget"]))
+        if cfg not in configs:
+            configs.append(cfg)
+    x2 = np.arange(len(configs))
+    cfg_lbls = [f"{b}\nb={bg}" for b, bg in configs]
+
+    def series_ms(method: str) -> list[float]:
+        out = []
+        for b, bg in configs:
+            hit = [float(r["median_ms"]) for r in b3_rows if r["board"] == b and int(r["budget"]) == bg and r["method"] == method]
+            out.append(hit[0] if hit else np.nan)
+        return out
+
+    ax2.plot(x2, series_ms("exact_dp_unordered"), "o-", color="#dc2626", lw=2.1, label="Unordered Exact DP")
+    ax2.plot(x2, series_ms("bnb_entropy"), "^--", color="#2563eb", lw=1.8, label="Admissible B&B (Entropy)")
+    ax2.plot(x2, series_ms("bnb_ub_peeling"), "s-", color="#059669", lw=2.2, label="Admissible B&B (UB-Peeling)")
+    ax2.plot(x2, series_ms("bnb_neural_pair_root"), "D-.", color="#7c3aed", lw=1.8, label="B&B + Neural Pair Root (incl. NN)")
+    ax2.set_yscale("log")
+    ax2.set_xticks(x2)
+    ax2.set_xticklabels(cfg_lbls, fontsize=7.8)
+    ax2.set_ylabel("Median Exact Solve Latency (ms, ↓ better)")
+    ax2.set_title("Phase B3: 100% Lossless Search Latency (1-Thread CPU)")
+    ax2.legend(loc="upper left", fontsize=7.4)
+
+    # Panel C: Unsafe Top-2 Neural Pruning Drop Rate vs. Admissible B&B (0%)
+    if topk_rows:
+        p_t2 = [r for r in topk_rows if r["model"] == "pair_5seed" and int(r["top_k"]) == 2]
+        a_t2 = [r for r in topk_rows if r["model"] == "axial_3seed" and int(r["top_k"]) == 2]
+        suites = [r["suite"].replace("_random", "").replace("_ood_bool", "\nOOD Bool") for r in p_t2]
+        x3 = np.arange(len(suites))
+        w = 0.34
+        b_p = ax3.bar(x3 - w / 2, [float(r["drop_all_optimal_rate"]) * 100 for r in p_t2], w, color="#ea580c", label="Unsafe Top-2 (Pair 5-Seed)")
+        b_a = ax3.bar(x3 + w / 2, [float(r["drop_all_optimal_rate"]) * 100 for r in a_t2], w, color="#dc2626", label="Unsafe Top-2 (Axial 3-Seed)")
+        ax3.bar_label(b_p, fmt="%.1f", padding=2, fontsize=7.6)
+        ax3.bar_label(b_a, fmt="%.1f", padding=2, fontsize=7.6)
+        ax3.axhline(0.0, color="#059669", lw=2.2, label="Admissible B&B (0.0% Optimal Loss)")
+        ax3.set_xticks(x3)
+        ax3.set_xticklabels(suites, fontsize=8.3)
+        ax3.set_ylim(-3, 98)
+        ax3.set_ylabel("Boards Dropping ALL Optimal Openings (%)")
+        ax3.set_title("Unsafe Top-2 Pruning vs. Admissible B&B")
+        ax3.legend(loc="upper left", fontsize=7.5)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES / "phase_b2_b3_search.png")
+    plt.close(fig)
+
+
 def main() -> int:
     FIGURES.mkdir(parents=True, exist_ok=True)
     setup_style()
     plot_phase_a()
     plot_phase_b()
     plot_phase_b1_audit()
+    plot_phase_b2_b3()
     plot_phase_c()
     plot_phase_de()
     print(f"Saved figures to {FIGURES}")

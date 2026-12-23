@@ -172,22 +172,45 @@ class PairwisePolicyHead(nn.Module):
         costs: torch.Tensor,
         budget: torch.Tensor,
         legal: torch.Tensor,
+        row_chunk: int = 4,
     ) -> torch.Tensor:
         del obs, row_prob
         b, r, c, _ = cells.shape
         dp = self.d_proj
         z = self.cell_proj(cells)  # (B, R, C, dp)
-        zi = z[:, :, None, :, :].expand(b, r, r, c, dp)
-        zj = z[:, None, :, :, :].expand(b, r, r, c, dp)
-        bi = m[:, :, None, :, None].float().expand(b, r, r, c, 1)
-        bj = m[:, None, :, :, None].float().expand(b, r, r, c, 1)
-        ci = (costs.float() / 2.0)[:, :, None, None, None].expand(b, r, r, c, 1)
-        cj = (costs.float() / 2.0)[:, None, :, None, None].expand(b, r, r, c, 1)
-        bg = (budget.float() / 4.0)[:, None, None, None, None].expand(b, r, r, c, 1)
-        cp = col_prob[:, None, None, :, None].expand(b, r, r, c, 1)
 
-        pair_in = torch.cat((zi, zj, bi, bj, ci, cj, bg, cp), dim=-1)
-        pair_feat = self.pair_mlp(pair_in).mean(dim=3)  # Average across columns -> (B, R, R, d_pair)
+        # Factorized first linear projection + row chunking: exact algebraic equivalent of
+        # concatenating [zi, zj, bi, bj, ci, cj, bg, cp] without materializing (B, R, R, C, 2*dp+6).
+        lin0 = self.pair_mlp[0]
+        w = lin0.weight  # (d_pair, 2*dp + 6)
+        bias = lin0.bias
+        w_i = torch.cat((w[:, :dp], w[:, 2 * dp : 2 * dp + 1]), dim=1)       # (d_pair, dp + 1)
+        w_j = torch.cat((w[:, dp : 2 * dp], w[:, 2 * dp + 1 : 2 * dp + 2]), dim=1)
+        w_ci = w[:, 2 * dp + 2]
+        w_cj = w[:, 2 * dp + 3]
+        w_bg = w[:, 2 * dp + 4]
+        w_cp = w[:, 2 * dp + 5]
+
+        m_f = m.float().unsqueeze(-1)
+        zc = torch.cat((z, m_f), dim=-1)  # (B, R, C, dp + 1)
+        c_norm = costs.float() / 2.0      # (B, R)
+
+        h_i = F.linear(zc, w_i) + c_norm[:, :, None, None] * w_ci
+        h_j = F.linear(zc, w_j) + c_norm[:, :, None, None] * w_cj
+        shared = (budget.float() / 4.0)[:, None, None] * w_bg + col_prob[:, :, None] * w_cp
+        if bias is not None:
+            shared = shared + bias
+        h_j = h_j + shared[:, None, :, :]  # (B, R, C, d_pair)
+
+        tail = self.pair_mlp[1:]
+        step = r if r <= 8 else max(1, row_chunk)
+        chunks = []
+        for i0 in range(0, r, step):
+            i1 = min(r, i0 + step)
+            pre = h_i[:, i0:i1, None, :, :] + h_j[:, None, :, :, :]  # (B, ci, R, C, d_pair)
+            chunks.append(tail(pre).mean(dim=3))
+        pair_feat = torch.cat(chunks, dim=1)  # (B, R, R, d_pair)
+
         # Mask illegal j rows softly via zeroing before attention pooling
         j_mask = legal[:, None, :, None].float()
         pair_feat = pair_feat * j_mask

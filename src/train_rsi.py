@@ -252,7 +252,10 @@ def meta_train_controller(
     - If `bank_schedule_override` is provided: replays a fixed/shuffled bank sequence.
     """
     theta = init_ctrl.to_vec()
-    rng = random.Random(seed)
+    # Decoupled RNG streams: bank selection draws never perturb ES Gaussian noise `eps`
+    # across adaptive, nonrecursive, and shuffled controls for equal seeds.
+    bank_rng = random.Random(seed * 2 + 1)
+    pert_rng = random.Random(seed * 2 + 2)
     chosen_banks: list[int] = []
     total_rollouts = 0
 
@@ -269,11 +272,11 @@ def meta_train_controller(
         else:
             b_feats = build_telemetry_features(bank_recent, bank_prev, bank_visits, bank_last, step, meta_steps)
             b_probs = parent_ctrl.score_options(b_feats)
-            bank_id = rng.choices(range(4), weights=b_probs, k=1)[0]
+            bank_id = bank_rng.choices(range(4), weights=b_probs, k=1)[0]
         chosen_banks.append(bank_id)
 
         snap_sd, snap_opt = bank_snapshots[bank_id][step % len(bank_snapshots[bank_id])]
-        eps = [rng.gauss(0.0, 1.0) for _ in range(len(theta))]
+        eps = [pert_rng.gauss(0.0, 1.0) for _ in range(len(theta))]
         c_plus = ControllerParams.from_vec([t + sigma * e for t, e in zip(theta, eps)])
         c_minus = ControllerParams.from_vec([t - sigma * e for t, e in zip(theta, eps)])
 

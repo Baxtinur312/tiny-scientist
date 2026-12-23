@@ -72,3 +72,44 @@ def test_controller_symmetry_and_bootstrap_ci() -> None:
 
     mean, lo, hi = paired_bootstrap_ci([0.02, 0.03, 0.025, 0.035])
     assert lo > 0.0 and lo <= mean <= hi
+
+
+def test_meta_train_controller_decoupled_rng_streams() -> None:
+    """Adaptive parent selection and fixed-schedule replay must draw identical ES perturbations for equal seeds."""
+    import src.train_rsi as tr
+    from src.models import BeliefNetwork
+
+    suite = DisjointBooleanSuite(
+        seed=555, dev_per_stratum=4, retention_per_stratum=2, sealed_familiar_per_stratum=4, sealed_ood_total=8
+    )
+    belief = BeliefNetwork("axial", "small").eval().requires_grad_(False)
+    device = torch.device("cpu")
+    dummy_snaps = [[({}, {})] for _ in range(4)]
+
+    # Capture exact perturbed controller vectors passed to teach_solver_episode
+    seen_adapt: list[tuple[list[float], list[float]]] = []
+    seen_replay: list[tuple[list[float], list[float]]] = []
+    orig_teach = tr.teach_solver_episode
+
+    def fake_teach(ctrl, *args, **kwargs):
+        vec = ctrl.to_vec()
+        score = sum((i + 1) * v for i, v in enumerate(vec)) * 0.01
+        return 0.5, 0.5 + score, score, 16, None
+
+    try:
+        tr.teach_solver_episode = fake_teach
+        init_c = ControllerParams.neutral()
+        parent_c = ControllerParams.from_vec([0.4, -0.2, 0.1, 0.3, -0.1, 0.2, 0.0, 0.0, 0.0, 0.0])
+
+        c_adapt, banks_adapt, _ = tr.meta_train_controller(
+            init_c, parent_c, belief, dummy_snaps, suite, device, meta_steps=6, seed=77,
+        )
+        c_replay, banks_replay, _ = tr.meta_train_controller(
+            init_c, None, belief, dummy_snaps, suite, device, meta_steps=6, seed=77, bank_schedule_override=banks_adapt,
+        )
+        assert banks_adapt == banks_replay
+        assert c_adapt.to_vec() == c_replay.to_vec(), (
+            "Decoupled bank_rng/pert_rng streams must yield identical ES updates for identical bank schedules"
+        )
+    finally:
+        tr.teach_solver_episode = orig_teach

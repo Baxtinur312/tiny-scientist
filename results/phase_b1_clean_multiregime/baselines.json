@@ -1,0 +1,44 @@
+{
+  "seeds": [
+    11,
+    22,
+    33
+  ],
+  "p52_equivalence": {
+    "n_puzzles": 52,
+    "n_bitflip_classes": 6,
+    "class_sizes_sorted": [
+      2,
+      3,
+      5,
+      9,
+      16,
+      17
+    ],
+    "n_matching_probe_b_under_bitflips": 17,
+    "exact_greedy_uniform_opt_first": 0.79231,
+    "exact_greedy_uniform_secret_id": 0.89615,
+    "opt_openings": 206,
+    "total_openings": 260
+  },
+  "learned_greedy": {
+    "orig_dev": 0.85612,
+    "fresh_rand512": 0.84391,
+    "fresh_ood512": 0.83521,
+    "fresh_eq5x8": 0.74495,
+    "p52_opt_first": 0.7532,
+    "p52_secret_id": 0.8766
+  },
+  "exact_greedy_uniform_52": {
+    "p52_opt_first": 0.79231,
+    "p52_secret_id": 0.89615
+  },
+  "exact_dp": {
+    "orig_dev": 0.91504,
+    "fresh_rand512": 0.90625,
+    "fresh_ood512": 0.8938,
+    "fresh_eq5x8": 0.77051,
+    "p52_opt_first": 1.0,
+    "p52_secret_id": 1.0
+  }
+}

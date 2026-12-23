@@ -1,0 +1,4 @@
+arm,seed,params,rollouts,holdout_replacements,train_sec,pi1_dev,pi2_dev,dev_best,dev_final,fresh_rand512_best,fresh_rand512_final,fresh_ood512_best,fresh_ood512_final,fresh_eq5x8_best,p52_opt_first_best,p52_secret_id_best,p52_opt_first_final,p52_secret_id_final
+axial_multiregime_120k,11,120257,32768,0,20.86,0.89258,0.0,0.89258,0.88477,0.86401,0.86548,0.84961,0.85889,0.7373,0.71154,0.85577,0.59615,0.79808
+axial_multiregime_120k,22,120257,32768,1,24.94,0.88379,0.0,0.89453,0.88867,0.86035,0.87354,0.84937,0.86011,0.74023,0.78846,0.89423,0.78846,0.89423
+axial_multiregime_120k,33,120257,32768,1,20.52,0.875,0.0,0.88477,0.88477,0.84302,0.84351,0.83569,0.83862,0.74951,0.71154,0.85577,0.65385,0.82692

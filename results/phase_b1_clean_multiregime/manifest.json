@@ -1,0 +1,32 @@
+{
+  "sampler_version": "v4_canonical_holdout_guard",
+  "holdout_5x8_count": 53,
+  "eq5x8_eval_holdout_replacements": 0,
+  "p52_equivalence": {
+    "n_puzzles": 52,
+    "n_bitflip_classes": 6,
+    "class_sizes_sorted": [
+      2,
+      3,
+      5,
+      9,
+      16,
+      17
+    ],
+    "n_matching_probe_b_under_bitflips": 17,
+    "exact_greedy_uniform_opt_first": 0.79231,
+    "exact_greedy_uniform_secret_id": 0.89615,
+    "opt_openings": 206,
+    "total_openings": 260
+  },
+  "arms": [
+    "axial_multiregime_120k"
+  ],
+  "seeds": [
+    11,
+    22,
+    33
+  ],
+  "checkpoints_saved": true,
+  "total_holdout_replacements_during_training": 2
+}

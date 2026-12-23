@@ -42,6 +42,70 @@ def _canonical_5x8(cols: tuple[int, ...]) -> tuple[int, ...]:
     return best
 
 
+def canonical_5x8_tensor(m: torch.Tensor) -> tuple[int, ...]:
+    """Canonical permutation-invariant signature of a (5, 8) binary tensor."""
+    assert m.shape == (5, 8), f"Expected shape (5, 8), got {tuple(m.shape)}"
+    cols = tuple(sum(int(m[r, c].item()) << r for r in range(5)) for c in range(8))
+    return _canonical_5x8(cols)
+
+
+def canonical_5x8_with_bitflips(m: torch.Tensor) -> tuple[int, ...]:
+    """Canonical decision-equivalence signature of a (5, 8) matrix under row/col perms AND row bit-inversions.
+
+    Note: In the lexicographically minimal orbit element, the smallest column must be 0, so the
+    row-inversion mask must equal one of the 8 columns (`base_cols[c0]`), reducing 32 masks to 8.
+    """
+    assert m.shape == (5, 8), f"Expected shape (5, 8), got {tuple(m.shape)}"
+    base_cols = tuple(sum(int(m[r, c].item()) << r for r in range(5)) for c in range(8))
+    best: tuple[int, ...] | None = None
+    for flip_mask in base_cols:
+        flipped = tuple(col ^ flip_mask for col in base_cols)
+        cand = _canonical_5x8(flipped)
+        if best is None or cand < best:
+            best = cand
+    assert best is not None
+    return best
+
+
+def build_sealed_5x8_holdout_set() -> set[tuple[int, ...]]:
+    """Return canonical IDs of all 53 sealed 5x8 balanced-probe puzzles (52 held-out + original Probe-B)."""
+    orig_m, _, _ = probe_b_counterexample_board()
+    holdout = {canonical_5x8_tensor(orig_m)}
+    for m, _ in enumerate_52_balanced_puzzles():
+        holdout.add(canonical_5x8_tensor(m))
+    return holdout
+
+
+def summarize_52_puzzle_equivalence(puzzles: list[tuple[torch.Tensor, list[int]]]) -> dict:
+    """Summarize exact uniform-tiebreak greedy performance and bit-flip equivalence classes on the 52 puzzles."""
+    orig_m, _, _ = probe_b_counterexample_board()
+    orig_bf = canonical_5x8_with_bitflips(orig_m)
+
+    classes: dict[tuple[int, ...], int] = {}
+    opt_openings = 0
+    total_openings = 0
+    total_identifiable = 0
+    for m, scores in puzzles:
+        bf = canonical_5x8_with_bitflips(m)
+        classes[bf] = classes.get(bf, 0) + 1
+        for sc in scores:
+            total_openings += 1
+            total_identifiable += sc
+            if sc == 8:
+                opt_openings += 1
+
+    return {
+        "n_puzzles": len(puzzles),
+        "n_bitflip_classes": len(classes),
+        "class_sizes_sorted": sorted(classes.values()),
+        "n_matching_probe_b_under_bitflips": classes.get(orig_bf, 0),
+        "exact_greedy_uniform_opt_first": round(opt_openings / total_openings, 5),
+        "exact_greedy_uniform_secret_id": round(total_identifiable / (total_openings * 8), 5),
+        "opt_openings": opt_openings,
+        "total_openings": total_openings,
+    }
+
+
 def _first_probe_dp_scores(rows_masks: tuple[int, ...], budget: int = 3) -> list[int]:
     """Return max identifiable secrets (out of 8) when starting with each of the 5 probes."""
     n_rows = len(rows_masks)
@@ -69,11 +133,8 @@ def _first_probe_dp_scores(rows_masks: tuple[int, ...], budget: int = 3) -> list
     return out
 
 
-def enumerate_52_balanced_puzzles() -> list[tuple[torch.Tensor, list[int]]]:
-    """Exhaustively enumerate all 52 structurally distinct 5x8 balanced-probe trap puzzles.
-
-    Excludes the original Probe-B board. Returns list of `(m_5x8, first_probe_dp_scores)`.
-    """
+@functools.lru_cache(maxsize=1)
+def _enumerate_52_cached() -> tuple[tuple[torch.Tensor, tuple[int, ...]], ...]:
     orig_m, _, _ = probe_b_counterexample_board()
     orig_cols = tuple(
         sum(int(orig_m[r, c].item()) << r for r in range(5))
@@ -81,17 +142,13 @@ def enumerate_52_balanced_puzzles() -> list[tuple[torch.Tensor, list[int]]]:
     )
     orig_canon = _canonical_5x8(orig_cols)
 
-    # Fix row 0 = (0,0,0,0, 1,1,1,1) without loss of generality (column permutation).
-    # Columns 0..3 have bit0=0 and distinct 4-bit patterns in 0..15;
-    # Columns 4..7 have bit0=1 and distinct 4-bit patterns in 0..15.
-    # For rows 1..4 to each have sum 4, sum(left 4 patterns) + sum(right 4 patterns) == (4,4,4,4).
     by_sum: dict[tuple[int, int, int, int], list[tuple[int, int, int, int]]] = {}
     for quad in itertools.combinations(range(16), 4):
         s = tuple(sum((x >> b) & 1 for x in quad) for b in range(4))
         by_sum.setdefault(s, []).append(quad)
 
     seen: set[tuple[int, ...]] = {orig_canon}
-    puzzles: list[tuple[torch.Tensor, list[int]]] = []
+    puzzles: list[tuple[torch.Tensor, tuple[int, ...]]] = []
 
     for s_left, left_quads in by_sum.items():
         s_right = tuple(4 - v for v in s_left)
@@ -100,9 +157,7 @@ def enumerate_52_balanced_puzzles() -> list[tuple[torch.Tensor, list[int]]]:
         right_quads = by_sum[s_right]
         for lq in left_quads:
             for rq in right_quads:
-                # Build 8 column 5-bit integers: bit 0 is 0 for lq, 1 for rq; bits 1..4 are shifted
                 cols = tuple((x << 1) for x in lq) + tuple(((x << 1) | 1) for x in rq)
-                # Build 5 row 8-bit masks and verify all 5 rows are distinct
                 row_masks = tuple(
                     sum(((cols[c] >> r) & 1) << c for c in range(8))
                     for r in range(5)
@@ -119,9 +174,16 @@ def enumerate_52_balanced_puzzles() -> list[tuple[torch.Tensor, list[int]]]:
                         [[(cols[c] >> r) & 1 for c in range(8)] for r in range(5)],
                         dtype=torch.long,
                     )
-                    puzzles.append((m, scores))
+                    puzzles.append((m, tuple(scores)))
+    return tuple(puzzles)
 
-    return puzzles
+
+def enumerate_52_balanced_puzzles() -> list[tuple[torch.Tensor, list[int]]]:
+    """Exhaustively enumerate all 52 structurally distinct 5x8 balanced-probe trap puzzles.
+
+    Excludes the original Probe-B board. Returns list of `(m_5x8, first_probe_dp_scores)`.
+    """
+    return [(m.clone(), list(sc)) for m, sc in _enumerate_52_cached()]
 
 
 @torch.no_grad()
