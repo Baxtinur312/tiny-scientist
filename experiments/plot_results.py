@@ -181,11 +181,137 @@ def plot_phase_b() -> None:
     plt.close(fig)
 
 
+def plot_phase_c() -> None:
+    p_scores = RESULTS / "phase_c" / "scores.csv"
+    p_base = RESULTS / "phase_c" / "baselines.json"
+    if not p_scores.exists() or not p_base.exists():
+        return
+    rows = load_csv(p_scores)
+    base = json.loads(p_base.read_text(encoding="utf-8"))
+
+    arms = [
+        ("uniform", "Uniform\n(100% fresh)"),
+        ("challenger", "Challenger\n(40% LP)"),
+        ("random_replay", "Random\nReplay"),
+        ("archive", "Prioritized\nArchive"),
+        ("combined", "Combined\n(Chal+Arch)"),
+    ]
+
+    def arm_stats(arm: str, col: str) -> tuple[float, float]:
+        vals = [float(r[col]) * 100.0 for r in rows if r["arm"] == arm]
+        if not vals:
+            return 0.0, 0.0
+        return float(np.mean(vals)), float(np.std(vals, ddof=1)) if len(vals) > 1 else 0.0
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 4.9), dpi=160)
+    x = np.arange(len(arms))
+    w = 0.35
+
+    fam_m = [arm_stats(a, "sealed_familiar")[0] for a, _ in arms]
+    fam_s = [arm_stats(a, "sealed_familiar")[1] for a, _ in arms]
+    ood_m = [arm_stats(a, "sealed_ood_xor_maj")[0] for a, _ in arms]
+    ood_s = [arm_stats(a, "sealed_ood_xor_maj")[1] for a, _ in arms]
+
+    b1 = ax1.bar(x - w / 2, fam_m, w, yerr=fam_s, capsize=3, color="#2563eb", label="Sealed Familiar (1,536 eps)")
+    b2 = ax1.bar(x + w / 2, ood_m, w, yerr=ood_s, capsize=3, color="#7c3aed", label="Sealed OOD XOR/Maj (1,536 eps)")
+    ax1.bar_label(b1, fmt="%.1f", padding=3, fontsize=8.2)
+    ax1.bar_label(b2, fmt="%.1f", padding=3, fontsize=8.2)
+    ax1.axhline(base["sealed_familiar"]["exact_eig_cost"] * 100, color="#2563eb", ls=":", lw=1.2, label="Familiar Exact Greedy")
+    ax1.axhline(base["sealed_familiar"]["exact_dp"] * 100, color="#1d4ed8", ls="--", lw=1.2, label="Familiar Exact DP")
+    ax1.axhline(base["sealed_ood_xor_maj"]["exact_dp"] * 100, color="#6d28d9", ls="--", lw=1.2, label="OOD Exact DP")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([lbl for _, lbl in arms], fontsize=8.5)
+    ax1.set_ylim(58, 96)
+    ax1.set_ylabel("Unique Identification Rate (%)")
+    ax1.set_title("Phase C: 5-Arm Curriculum & Sealed Generalization (5 Seeds)")
+    ax1.legend(loc="lower right", fontsize=7.8, ncol=2)
+
+    # Panel B: Direct Forgetting & Recovery on Fixed Retention Cohort
+    max_f = [arm_stats(a, "max_forgetting")[0] for a, _ in arms]
+    fin_f = [arm_stats(a, "final_forgetting")[0] for a, _ in arms]
+    rec_r = [arm_stats(a, "recovery_rate")[0] for a, _ in arms]
+    p1 = ax2.bar(x - 0.25, max_f, 0.24, color="#f59e0b", label="Peak Forgetting (%)")
+    p2 = ax2.bar(x, fin_f, 0.24, color="#dc2626", label="Final Forgetting (%)")
+    p3 = ax2.bar(x + 0.25, rec_r, 0.24, color="#059669", label="Recovery Rate (%)")
+    ax2.bar_label(p2, fmt="%.1f", padding=2, fontsize=8)
+    ax2.bar_label(p3, fmt="%.1f", padding=2, fontsize=8)
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([lbl for _, lbl in arms], fontsize=8.5)
+    ax2.set_ylim(0, max(rec_r + max_f + [20]) + 18)
+    ax2.set_ylabel("Retention Cohort Rate (%)")
+    ax2.set_title("Direct Forgetting & Recovery (512 Episodes, Persistent AdamW)", fontsize=11.0)
+    ax2.legend(loc="upper right", fontsize=8.5)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES / "phase_c_curriculum.png")
+    plt.close(fig)
+
+
+def plot_phase_de() -> None:
+    p_rsi = RESULTS / "phase_de_rsi" / "rsi_summary.json"
+    if not p_rsi.exists():
+        return
+    data = json.loads(p_rsi.read_text(encoding="utf-8"))
+    tt = data["teacher_transfer"]
+    rt = data["recursive_transfer"]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.2, 4.9), dpi=160)
+
+    # Panel A: Teacher Transfer F(C) in percentage points
+    t_items = [
+        ("Uniform", tt["F_uniform"] * 100, "#94a3b8"),
+        ("C0", tt["F_C0"] * 100, "#38bdf8"),
+        ("C1\n(by C0)", tt["F_C1"] * 100, "#2563eb"),
+        ("C2\n(by C1)", tt["F_C2"] * 100, "#059669"),
+        ("NonRec\n(matched)", tt["F_nonrec"] * 100, "#f59e0b"),
+        ("Shuffled\nParent", tt["F_shuffled"] * 100, "#ea580c"),
+        ("C2 + Priv\nArchive", tt["F_C2_private_archive"] * 100, "#7c3aed"),
+    ]
+    x = np.arange(len(t_items))
+    vals = [v for _, v, _ in t_items]
+    bars = ax1.bar(x, vals, 0.58, color=[c for _, _, c in t_items])
+    ax1.axhline(0.0, color="#334155", lw=1.0)
+    ax1.bar_label(bars, fmt="%+.2f", padding=3, fontsize=8.2)
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([lbl for lbl, _, _ in t_items], fontsize=8.4)
+    lo_y = min(vals + [0.0]) - 2.2
+    hi_y = max(vals + [2.0]) + 2.5
+    ax1.set_ylim(lo_y, hi_y)
+    ax1.set_ylabel("Mean Solver Gain F(C) (pp)")
+    ax1.set_title("Phase D-E Test 1: Independent Fresh-Solver Teacher Transfer")
+
+    # Panel B: Stronger Recursive Transfer across identical fresh child starts
+    children = rt["children"]
+    xc = np.arange(len(children))
+    w = 0.35
+    c0_vals = [ch["f_child_by_c0"] * 100 for ch in children]
+    c1_vals = [ch["f_child_by_c1"] * 100 for ch in children]
+    b0 = ax2.bar(xc - w / 2, c0_vals, w, color="#38bdf8", label="Child trained by C0")
+    b1 = ax2.bar(xc + w / 2, c1_vals, w, color="#059669", label="Child trained by C1")
+    ax2.bar_label(b0, fmt="%+.1f", padding=2, fontsize=8.3)
+    ax2.bar_label(b1, fmt="%+.1f", padding=2, fontsize=8.3)
+    ax2.axhline(0.0, color="#334155", lw=1.0)
+    d_m = rt["D_recursive_mean"] * 100
+    d_lo, d_hi = rt["D_recursive_ci95"][0] * 100, rt["D_recursive_ci95"][1] * 100
+    ax2.set_xticks(xc)
+    ax2.set_xticklabels([f"Fresh Child {ch['child_id']}" for ch in children], fontsize=9)
+    ax2.set_ylim(min(c0_vals + c1_vals + [0.0]) - 2.5, max(c0_vals + c1_vals + [2.0]) + 3.2)
+    ax2.set_ylabel("Child Teaching Gain F(Child) (pp)")
+    ax2.set_title(f"Test 2: Recursive Transfer (Δ_RSI = {d_m:+.2f} pp, CI [{d_lo:+.2f}, {d_hi:+.2f}])", fontsize=11.0)
+    ax2.legend(loc="lower right", fontsize=8.8)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES / "phase_de_rsi.png")
+    plt.close(fig)
+
+
 def main() -> int:
     FIGURES.mkdir(parents=True, exist_ok=True)
     setup_style()
     plot_phase_a()
     plot_phase_b()
+    plot_phase_c()
+    plot_phase_de()
     print(f"Saved figures to {FIGURES}")
     return 0
 

@@ -1,0 +1,29 @@
+{
+  "rule_counts": {
+    "shallow": 132,
+    "compound": 240,
+    "ood": 116
+  },
+  "strata": [
+    "shallow_mixed",
+    "compound_mixed",
+    "cost_scarce_3c",
+    "correlated_probes"
+  ],
+  "split_sizes": {
+    "dev": 128,
+    "retention": 64,
+    "sealed_familiar": 192,
+    "sealed_ood_xor_maj": 192,
+    "ctrl_assess": 64,
+    "ctrl_transfer": 96
+  },
+  "isomorphic_cross_split_collisions": 0,
+  "dev_dp_ceiling_by_stratum": {
+    "shallow_mixed": 0.84375,
+    "compound_mixed": 0.80469,
+    "cost_scarce_3c": 0.74609,
+    "correlated_probes": 0.71875
+  },
+  "sealed_ood_dp_ceiling": 0.88997
+}

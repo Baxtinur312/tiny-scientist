@@ -1,0 +1,14 @@
+{
+  "dev": {
+    "exact_eig_cost": 0.7334,
+    "exact_dp": 0.77832
+  },
+  "sealed_familiar": {
+    "exact_eig_cost": 0.6862,
+    "exact_dp": 0.75716
+  },
+  "sealed_ood_xor_maj": {
+    "exact_eig_cost": 0.82096,
+    "exact_dp": 0.88997
+  }
+}
