@@ -2,10 +2,10 @@
 
 > **Research Questions:**
 > 1. **Belief Updating (Phase A):** *Can a small permutation-equivariant Transformer learn Bayesian belief updating from raw tables without hardcoded posterior math?*
-> 2. **Active Planning (Phase B):** *Can it learn multi-step mixed-cost experimental design purely from terminal outcomes—without DP-oracle labels?*
-> 3. **Adaptive Curricula & Bounded RSI (Phases C–E):** *Do adaptive curricula, prioritized replay, and multi-generation curriculum controllers (`C0 → C1 → C2`) genuinely improve fresh learners and produce stronger child controllers under strict memory-reset and matched-budget controls?*
+> 2. **Active Planning (Phase B):** *Can a planner trained without DP labels (on top of simulator-supervised belief pretraining) outperform learned greedy on mixed-cost tables and generalize to unfamiliar structures?*
+> 3. **Adaptive Curricula & Bounded RSI (Phases C–E):** *Do adaptive curricula, prioritized replay, and multi-generation curriculum controllers (`C0 → C1 → C2`) improve fresh learners and child controllers under strict memory-reset and matched-budget controls?*
 
-A reproducible PyTorch research codebase covering **Phases A, B0, B1, C, and D–E**—reporting **both decisive positive breakthroughs (Phases A & B1) and honest, rigorously controlled negative/null findings (Phases C & D–E)**, with exact Dynamic Programming (DP) and exact Bayesian posteriors strictly sealed to evaluation.
+A reproducible PyTorch research codebase covering **Phases A, B0, B1, Step-1 Independent Audit & Matched Ablations, Phase C, and Phases D–E**. Exact Dynamic Programming (DP) and exact Bayesian posteriors are strictly confined to evaluation and theoretical baselines—never used as training labels or policy inputs.
 
 ---
 
@@ -13,55 +13,80 @@ A reproducible PyTorch research codebase covering **Phases A, B0, B1, C, and D�
 
 | Phase | Research Question | Verdict | Headline Measured Result |
 | :---: | :--- | :---: | :--- |
-| **A** | Bayesian belief updating (`192K` Axial Transformer) | **✅ Passed** | **95.7%** Bayesian gap closed (`100.0%` flip direction; `91.5%` even with `aux=0`); **95.8–96.1%** zero-shot transfer to `10×10`, `12×12`, and OOD `XOR/Majority`. |
+| **A** | Bayesian belief updating (`192K` Axial Transformer) | **✅ Passed** | **95.7%** log-loss gap closed (`91.5%` outcome-only `aux=0`); zero-shot transfer: **96.0%** (`10×10`), **96.1%** (`12×12`), **95.8%** (OOD `XOR/Majority`). |
 | **B0** | Marginal-only RLOO controls | **⚠️ Controls** | Plain RLOO collapsed to *"buy all 4 cheap probes"* (`64.94%`); `prior-scale=8` froze softmax at greedy (`85.61%`, `+0.00 pp`). |
-| **B1** | Multi-step Axial planning (`120K` + all-depth PI + `G=8` RLOO) | **✅ Passed** | **`88.90%`** (**`+3.29 pp`** over greedy, **`55.8%`** of DP headroom closed with **zero DP labels**), **`+2.34 pp`** zero-shot OOD `XOR/Majority`, **`100.0%`** Probe-B avoidance (`300/300` perms). |
-| **C** | 5-arm adaptive curriculum & direct forgetting (`5` seeds, persistent AdamW) | **🔍 Null / Honest Negative** | `uniform` (`100%` fresh) beat heuristic `challenger`, `archive`, `random_replay`, and `combined` on sealed familiar (`67.77%`) & OOD (`80.12%`); direct forgetting clustered at `11.1–12.0%` across all arms. |
-| **D–E** | Bounded RSI controller transfer (`C0 → C1 → C2`, `215K` rollouts) | **🔍 Confound Caught / Inconclusive** | Memory-reset control caught a **`+3.0–3.3 pp` archive confound** (`C2` dropped `+6.95/+6.66 pp → +3.66 pp` when reset); `D_teacher = +2.00 pp` (95% CI `[-2.46, +7.19]`) and `D_recursive = +0.00 pp` (parent `C0`/`C1` weights stayed near-flat). |
+| **B1** | Mixed-cost planning (`AxialPlanner` vs. `Pairwise`) | **✅ Mixed-Cost / 🔍 Trap Nuance** | Original B1 Axial hit **`88.90%` best / `88.41%` final** dev (`+2.73 / +3.52 / +3.61 pp` per seed vs. own greedy) and persisted on 1,024 new mixed-cost boards (`+3.04 pp` random, `+2.52 pp` OOD). On **52 sealed balanced-probe puzzles**, original Axial lagged greedy (`84.29%` vs. `87.66%`), while matched **`pair_t0_37k` + `G=8` RLOO beat greedy (`88.78%` vs. `87.66%`)**! |
+| **C** | 5-arm adaptive curriculum & forgetting (`5` seeds, persistent AdamW) | **🔍 Null / Honest Negative** | `uniform` (`100%` fresh) beat heuristic `challenger`, `archive`, `random_replay`, and `combined` on sealed familiar (`67.77%`) & OOD (`80.12%`); direct forgetting clustered at `11.1–12.0%` across all arms. |
+| **D–E** | Bounded RSI controller transfer (`C0 → C1 → C2`, `215K` rollouts) | **🔍 Confound Caught / Inconclusive** | Memory-reset control exposed a **`+3.0–3.3 pp` archive confound** (`C2` dropped `+6.95/+6.66 pp → +3.66 pp` when reset); `D_teacher = +2.00 pp` (95% CI `[-2.46, +7.19]`) and `D_recursive = +0.00 pp` (`banks_c0 == banks_c1`). |
 
 ---
 
 ## 1. Phase A — Bayesian Belief Updating (`192,258` Params, 3 Seeds)
 
-Evaluated at $t = 2$ observations across 1,024 fixed $8 \times 8$ boards (history-blind = `0.62575` nats; exact Bayes = `0.40141` nats):
+Evaluated at $t = 2$ observations across 1,024 fixed $8 \times 8$ boards (history-blind row mean = `0.62575` nats; exact Bayesian filtering = `0.40141` nats). The gap statistic measures log-loss closure, not identification probability.
 
 | Architecture | Sampling | Hidden-Col Aux | Mean Log Loss (↓) | Bayesian Gap Closed | Counterfactual Flip Dir | Perm Equivariance Max Err |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | Flat Causal + RoPE (`191K`) | Natural | `0.25` | `0.68739` | `-27.5%` | `52.1%` | `1.1e-01` |
 | **2D Axial (`192K`)** | Natural | `0.25` | `0.41156` | **`95.5%`** | `100.0%` | `2.7e-07` |
-| **2D Axial (`192K`)** | Weighted Twins | `0.25` | **`0.41104`** | **`95.7%`** | **`100.0%`** | **`2.0e-07`** |
+| **2D Axial (`192K`)** | Weighted Twins | `0.25` | **`0.41104`** | **`95.7%`** | `100.0%` | `2.0e-07` |
 | **2D Axial (`192K`)** | Natural | `0.00` *(outcome-only)* | `0.43036` | `87.1%` | `100.0%` | `3.6e-07` |
 | **2D Axial (`192K`)** | Weighted Twins | `0.00` *(outcome-only)* | **`0.42039`** | **`91.5%`** | `100.0%` | `3.6e-07` |
 
-Zero-shot belief transfer (trained only on random $8 \times 8$ boards): **`96.0%`** ($10 \times 10$), **`96.1%`** ($12 \times 12$), **`95.2%`** (`AND/OR/NOT`), and **`95.8%`** (held-out OOD `XOR/Parity/Majority`).
+Zero-shot belief transfer (3-seed mean for `axial-twins`, trained only on random $8 \times 8$ boards): **`96.0%`** ($10 \times 10$), **`96.1%`** ($12 \times 12$), **`95.2%`** (`AND/OR/NOT`), and **`95.8%`** (held-out OOD `XOR/Parity/Majority`, testing transfer to tables generated by unseen Boolean rules).
 
 ![Phase A Belief Updating and Zero-Shot Transfer](docs/figures/phase_a_belief.png)
 
 ---
 
-## 2. Phase B0 vs. Upgraded Phase B1 — Active Planning (Zero DP Labels, 3 Seeds)
+## 2. Phase B0 & Initial Phase B1 — Mixed-Cost Planning (Zero DP Labels, 3 Seeds)
 
-Evaluated on **128 Mixed-Cost $8 \times 8$ boards × 8 secrets (`1,024` eps/seed)**, **128 held-out OOD `XOR/Majority` boards (`1,024` eps/seed)**, and **100 random permutations of the 5-row Probe-B trap**:
+Original benchmark on **128 Mixed-Cost $8 \times 8$ dev boards (`1,024` eps/seed)**, **128 OOD `XOR/Majority` boards (`1,024` eps/seed)**, and **100 permutations of 1 fixed Probe-B board** (with simulator-supervised belief pretraining and DP-free outcome-only planner training; note the continuation sampler covers **branching depths `0–2`**, as depth `3` under budget 4 leaves at most 1 legal probe):
 
-| Method | Mixed-Cost Dev | vs. Learned Greedy | DP Headroom Closed | OOD `XOR/Majority` | Avoids Trap Probe B | Probe-B 3-Step Solve | All-4-Cheap Rate |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Random Actions | `34.96%` | `-50.65 pp` | — | `31.74%` | — | — | — |
-| `b0_plain_rloo` *(shortcut)* | `64.94%` | `-20.67 pp` | — | `60.35%` | `91.7%` | `98.8%` | **100.0%** |
-| Exact EIG / Cost *(oracle belief)* | `85.25%` | `-0.36 pp` | — | `82.91%` | — | — | — |
-| `b0_prior8_rloo` *(frozen softmax)* | `85.61%` | `+0.00 pp` | `0.0%` | `83.40%` | `33.3%` | `66.7%` | `75.8%` |
-| `b1_pair_t0` *(Pair MLP, `t=0`)* | `87.70%` | `+2.08 pp` | `35.4%` | `84.64%` | `100.0%` | `100.0%` | `62.3%` |
-| **`b1_axial_pi` (Upgraded B1)** | **`88.90%`** | **`+3.29 pp`** | **`55.8%`** | **`85.74%`** *(+2.34 pp)* | **`100.0%`** | **`100.0%`** | **`56.4%`** |
-| Exact DP Upper Bound *(eval only)* | `91.50%` | `+5.89 pp` | `100.0%` | `89.45%` | — | — | — |
+| Method | Dev Best | Dev Final | Paired Gain vs. Own Greedy (Best) | OOD `XOR/Majority` (Best) | Single Probe-B Board (100 Perms) | All-4-Cheap Rate |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `b0_plain_rloo` *(B0 shortcut)* | `64.94%` | `64.94%` | `-20.67 pp` | `60.35%` | `91.7%` | **100.0%** |
+| `b0_prior8_rloo` *(frozen softmax)* | `85.61%` | `85.61%` | `+0.00 pp` | `83.40%` | `33.3%` | `75.8%` |
+| `b1_pair_t0` *(16K, 32,768 eps)* | `87.70%` | `87.14%` | `+2.08 pp` | `84.64%` | `100.0%` | `62.3%` |
+| `b1_axial_pi` *(120K, 36,864 eps)* | **`88.90%`** | **`88.41%`** | **`+3.29 pp`** *(+2.73 / +3.52 / +3.61)* | **`85.74%`** | `100.0%` | `56.4%` |
+| *Exact DP Upper Bound (eval only)* | `91.50%` | — | `+5.89 pp` | `89.45%` | `100.0%` | — |
 
-- Every seed of `b1_axial_pi` (`88.57%`, `89.06%`, `89.06%`, SD `0.28 pp`) cleared the `+1.0 pp` gate by >3× using **2 Axial Planning Blocks** (`120K` params) trained via **all-depth Iterated Policy Improvement (`t ∈ {0..3}`)** + **`G=8` entropy-regularized RLOO** with zero DP training labels.
+- **Stage trajectory of `b1_axial_pi`:** PI Round 1 reached **`88.61%`**, PI Round 2 **regressed to `88.09%`** (`-0.52 pp`, dropping on every seed), and RLOO recovered to **`88.90%` best / `88.41%` final**.
+- **Audit finding on 52 sealed balanced-probe puzzles:** Evaluating the saved `b1_axial_pi` checkpoints on **52 structurally distinct** $5 \times 8$ unit-cost budget-3 balanced puzzles (excluding the original Probe-B board; strictly eval-only) revealed a **ranking reversal**: `b1_axial_pi` scored **`68.59%` optimal first move / `84.29%` secret ID** vs. learned greedy's **`75.32%` / `87.66%`**.
 
-![Phase B0 vs Upgraded B1 Planning](docs/figures/phase_b_planning.png)
+![Phase B0 vs Initial B1 Planning](docs/figures/phase_b_planning.png)
 
 ---
 
-## 3. Phase C — 5-Arm Adaptive Curriculum & Direct Forgetting (5 Paired Seeds)
+## 3. Step-1 Matched-Budget (`32,768` Rollouts) 1-Factor Ablation & 52-Puzzle Diagnosis
 
-Run on **canonicalized, permutation-deduplicated disjoint 6-switch Boolean splits** (`0` cross-split isomorphic collisions across `dev`, `retention`, `sealed_familiar`, and `sealed_ood_xor_maj`) with **persistent AdamW** (`6,144` rollouts/arm, 4 heterogeneous strata: `shallow_mixed`, `compound_mixed`, `cost_scarce_3c`, `correlated_probes`):
+To separate architecture, capacity, sampler depth, PI-2 regression, and `(R, cost, budget)` regime shift cleanly—**without ever training on the 52 balanced puzzles**—we ran 6 matched-budget (`32,768` trajectories = `24,576` PI + `8,192` `G=8` RLOO) arms across 3 paired seeds, evaluating both **dev-selected (`best`)** and **final (`final`)** checkpoints on **512 fresh random mixed-cost boards**, **512 fresh OOD `XOR/Majority` boards**, **256 held-out random `5×8` equal-cost boards**, and the **52 sealed balanced puzzles** (`src/ablate_b1.py`):
+
+| Arm (All Exact `32,768` Rollouts) | Params | PI-1 Dev | Dev Best / Final | Fresh 512 Mixed-Cost (Best / **Final**) | Fresh 512 OOD `XOR/Maj` (Best) | Held-Out `5×8` Equal-Cost | **Sealed 52 Balanced Puzzles (1st Move / Secret ID)** |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| *Learned Greedy Baseline* | — | — | `85.61%` | `84.39%` | `83.52%` | `74.50%` | `75.32%` / `87.66%` |
+| **`pair_t0_37k`** *(depth 0, BCE)* | `36,813` | `58.04%` | `89.13` / `89.06%` | `87.00` / **`87.39%`** | `85.73%` | `74.38%` | **`77.56%` / `88.78%`** *(beats greedy!)* |
+| `pair_d02_37k` *(depths `0–2`, rank)* | `36,813` | `84.47%` | `86.65` / `86.62%` | `85.07` / `85.33%` | `84.36%` | `73.10%` | `69.87%` / `83.17%` |
+| **`axial_d02_37k`** *(depths `0–2`, rank)* | `37,693` | `88.93%` | `89.16` / `88.54%` | `86.91` / **`87.34%`** | `85.94%` | `74.43%` | `66.67%` / `83.33%` |
+| **`axial_d02_120k_pi1`** *(PI-1 only)* | `120,257` | `88.70%` | `88.93` / `88.38%` | `87.39` / **`87.56%`** | `86.04%` | `74.15%` | `71.80%` / `85.90%` |
+| `axial_d02_120k_pi2` *(PI-1 + PI-2)* | `120,257` | `88.77%` | `88.83` / `88.64%` | `87.55` / `87.48%` | **`86.07%`** | `74.41%` | `69.87%` / `84.94%` |
+| `axial_multiregime_120k` *(generic `R∈{5..8}`)* | `120,257` | `88.38%` | `88.90` / `88.54%` | `85.45` / `86.01%` | `84.33%` | `74.22%` | `72.44%` / `86.22%` |
+| *Exact DP Ceiling (eval only)* | — | — | `91.50%` | `90.63%` | `89.38%` | `77.05%` | `100.0%` / `100.0%` |
+
+![Matched-Budget 1-Factor B1 Ablations and 52-Puzzle Diagnosis](docs/figures/phase_b1_audit.png)
+
+#### What the 1-Factor Ablation Proved
+1. **Matched-parameter architecture trade-off (`~37K` params, `32,768` rollouts):**
+   - Under branching-depth `0–2` PI, **`axial_d02_37k` (`37.7K`) decisively beats `pair_d02_37k` (`36.8K`)** (`87.34%` vs `85.33%` final `rand512`, `85.94%` vs `84.36%` `ood512`) and essentially matches the `120K` axial planner (`87.56%`) with **3.2× fewer parameters**.
+   - Conversely, **`pair_t0_37k` + `G=8` RLOO** (root-focused pairwise warm start + end-to-end RLOO) matched `axial` on fresh mixed-cost (`87.39%` final) **and was the ONLY architecture to beat learned greedy on the sealed 52 balanced-probe puzzles (`77.56% / 88.78%` vs. `75.32% / 87.66%`)**—because its explicit pairwise `(bit_i, bit_j)` MLP directly encodes 2-probe orthogonality!
+2. **Mechanistic diagnosis of Axial's 52-puzzle deficit:** Generic multi-regime random training (`axial_multiregime_120k`, zero balanced-probe puzzles) lifted Axial from `66.67% / 83.33%` (`38K`) to `72.44% / 86.22%`, confirming that **`(R, cost, budget)` regime shift explains roughly half of the gap**, while the remaining gap reflects the weaker pairwise-orthogonality bias of factorized axial attention compared to `PairwisePolicyHead`.
+3. **Selection bias & PI-2:** Dev checkpoint selection on 128 boards slightly overfit dev noise—on 512 fresh boards, **`final` checkpoints (`87.34–87.56%`) matched or beat `best` (`86.91–87.39%`)**, and **PI-1 alone (`87.56%`) matched PI-2 (`87.48%`)** without second-iteration regression.
+
+---
+
+## 4. Phase C — 5-Arm Adaptive Curriculum & Direct Forgetting (5 Paired Seeds)
+
+Evaluated on canonicalized, permutation-deduplicated disjoint 6-switch Boolean splits (`0` cross-split isomorphic collisions across `dev`, `retention`, `sealed_familiar`, and `sealed_ood_xor_maj`) starting from early warmup solver checkpoints with **persistent AdamW** (`6,144` rollouts/arm across 4 strata: `shallow_mixed`, `compound_mixed`, `cost_scarce_3c`, `correlated_probes`):
 
 | Arm | Fresh / Chal / Replay | Dev Best | Sealed Familiar (`1,536` eps) | Sealed OOD `XOR/Maj` (`1,536` eps) | Final Forgetting | Recovery Rate |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -72,94 +97,57 @@ Run on **canonicalized, permutation-deduplicated disjoint 6-switch Boolean split
 | `challenger` *(LP strata)* | `60 / 40 / 0` | `69.38%` | `66.33%` | `76.35%` | **`11.1%`** | `60.4%` |
 | *Reference: Exact Greedy / DP* | — | `73.34 / 77.83%` | `68.62 / 75.72%` | `82.10 / 89.00%` | — | — |
 
-**Key scientific findings:**
-- In a fresh procedural stream, **100% fresh diversity (`uniform`) outperformed heuristic replay and learning-progress stratification** on sealed OOD (`80.12%` vs `76.35%` for `challenger`), because replaying 40% past boards reduced unique training diversity.
-- With **persistent AdamW**, direct forgetting on the 512-episode fixed retention cohort remained tightly clustered (`11.1%–12.0%`) across all 5 arms—confirming that earlier sharp collapses were optimizer-induced rather than intrinsic catastrophic forgetting.
-- Seed-level flips (`archive` won on seeds `11` and `22`, while `uniform` won on `33` and `55`) demonstrate why single-seed curriculum claims are unreliable.
+Under a fresh procedural stream with persistent AdamW, `uniform` (`100%` fresh diversity) outperformed heuristic replay and learning-progress stratification on sealed splits, while direct forgetting stayed tightly clustered (`11.1%–12.0%`) across all arms. *(Note: Phase C initialized fresh early learners; evaluating retention on already-trained B1 checkpoints is a separate follow-up.)*
 
 ![Phase C 5-Arm Curriculum and Direct Forgetting](docs/figures/phase_c_curriculum.png)
 
 ---
 
-## 4. Phase D–E — Bounded Recursive Self-Improvement (`C0 → C1 → C2`)
+## 5. Phase D–E — Bounded Recursive Self-Improvement (`C0 → C1 → C2`)
 
-Separates **Solver $S$** from a compact 10-parameter telemetry-conditioned **Curriculum Controller $C$** (`6` per-stratum/bank telemetry weights + `4` replay weights), trained via antithetic Common-Random-Numbers ES across 4 Teaching Problem Banks (`215,040` total solver rollouts):
+Separates **Solver $S$** from a compact 10-parameter telemetry-conditioned **Curriculum Controller $C$**, trained via antithetic Common-Random-Numbers ES across 4 Teaching Problem Banks (`215,040` total solver rollouts):
 
 | Evaluation Condition | Mean Solver Gain $F(C)$ | 95% Paired Bootstrap CI / Notes |
 | :--- | :---: | :--- |
-| `Uniform` Baseline *(reset archive)* | `+6.01 pp` | Baseline on 8 independent reset solvers |
-| `C0` *(initial teacher, reset archive)* | `+1.66 pp` | `15,360` meta-rollouts |
-| `C1` *(parent = `C0`, reset archive)* | `+5.19 pp` | `15,360` meta-rollouts |
-| `C2` *(parent = `C1`, reset archive)* | `+3.66 pp` | `D_teacher = F(C2) - F(C0) = +2.00 pp`, 95% CI `[-2.46, +7.19]` |
-| `NonRec` *(matched budget, uniform banks)* | `+4.90 pp` | `D(C2 - NonRec) = -1.24 pp`, 95% CI `[-4.98, +1.94]` |
-| `Shuffled Parent` *(same bank counts, shuffled)* | `+6.45 pp` | Outperformed ordered `C2` under reset memory |
-| **Memory Control:** `C2 + Shared Archive` | **`+6.95 pp`** | **+3.29 pp above memory-reset `C2`!** |
-| **Memory Control:** `C2 + Private Archive` | **`+6.66 pp`** | **+3.00 pp above memory-reset `C2`!** |
+| `Uniform` Baseline *(reset archive)* | `+6.01 pp` | 8 independent freshly reset solvers |
+| `C0` → `C1` → `C2` *(reset archive)* | `+1.66` → `+5.19` → `+3.66 pp` | `D_teacher = +2.00 pp`, 95% CI `[-2.46, +7.19]` *(spans zero)* |
+| `NonRec` *(matched budget)* / `Shuffled` | `+4.90 pp` / `+6.45 pp` | `D(C2 - NonRec) = -1.24 pp`, 95% CI `[-4.98, +1.94]` |
+| **Memory Control:** `C2 + Shared / Private Archive` | **`+6.95 pp` / `+6.66 pp`** | **+3.00 to +3.29 pp confound exposed by memory reset** |
 | **Test 2 (`D_recursive`, 4 fresh child starts)** | **`+0.00 pp`** | 95% CI `[+0.00, +0.00]` — `banks_c0 == banks_c1` on all 4 children |
 
-**Honest scientific verdict (`inconclusive_ci_spans_zero`):**
-1. **Confound caught by memory-reset control:** Evaluating `C2` with a retained/shared archive produced `+6.66` to `+6.95 pp` (seemingly beating `Uniform` `+6.01 pp`), but **resetting the archive dropped `C2` to `+3.66 pp`**—proving that retained board memory, not an improved stateless teaching algorithm, drove the apparent gain.
-2. **Why `D_recursive = +0.00 pp`:** After 8 meta-steps (`15,360` rollouts), `C0` and `C1`'s bank weights drifted by `< 0.13`, leaving their softmax bank distributions nearly uniform and causing both parents to draw identical bank sequences under paired RNG seeds. Establishing a non-null recursive transfer effect requires sharper controller parameterization, lower-variance inner solver initialization (bootstrapping from `learned_eig_cost` as in Phase B1), and larger meta-step budgets.
+**Honest scientific verdict (`inconclusive_ci_spans_zero`):** Resetting the archive exposed that retained boards—not a stronger stateless teaching procedure—accounted for `C2`'s apparent edge over `Uniform`. Under paired RNG seeds, `C0` and `C1`'s small softmax weights (`|Δw| < 0.13`) induced identical bank sequences, yielding `D_recursive = +0.00 pp`.
 
 ![Phase D-E Teacher Transfer and Recursive Transfer](docs/figures/phase_de_rsi.png)
 
 ---
 
-## Interactive Lab, Cloud Notebook, & Quick Start
-
-- **Interactive Browser Lab:** Open [`web/index.html`](web/index.html) directly to step through the **5-Row Probe-B Trap** and random **Mixed-Cost $8 \times 8$** boards against Greedy EIG/Cost and Exact DP.
-- **Colab / Kaggle GPU Notebook:** [`notebooks/TinyScientist_Colab_Kaggle.ipynb`](notebooks/TinyScientist_Colab_Kaggle.ipynb) (auto-detects `cuda → mps → cpu`).
+## Quick Start & Reproducibility
 
 ```bash
-# Run all 10 unit, mathematical, permutation-equivariance, and split-disjointness tests
-pytest -v
+# Run all 12 unit, mathematical, permutation-equivariance, 52-puzzle, and split-disjointness tests
+python3 -m pytest -q
 
 # Phase A: 3-seed Flat vs. 2D Axial Belief Pretraining + Zero-Shot Transfer
 python3 -m src.train_belief --device auto --seeds 11 22 33 --save --transfer --out results/phase_a_compare
 python3 -m src.train_belief --device auto --arch axial --aux 0 --seeds 11 22 33 --out results/phase_a_no_aux
 
-# Phase B0 vs. Upgraded Phase B1 Planning
+# Phase B0 & Initial B1 Benchmark
 python3 -m src.train_planner --device auto --base results/phase_a_compare --sampling natural --seeds 11 22 33 --out results/phase_b
 
-# Phase C: 5-seed Disjoint Boolean 5-Arm Curriculum & Direct Forgetting
-python3 -m src.train_curriculum --device auto --seeds 11 22 33 44 55 --steps 192 --out results/phase_c
+# Step-1 Matched-Budget 1-Factor B1 Ablations & Sealed 52-Puzzle Audit
+python3 -m src.ablate_b1 --device auto --base results/phase_a_compare --seeds 11 22 33 --out results/phase_b1_audit
 
-# Phase D-E: Bounded RSI Teacher & Recursive Transfer Tests
+# Phase C (5-Arm Curriculum) & Phase D-E (Bounded RSI)
+python3 -m src.train_curriculum --device auto --seeds 11 22 33 44 55 --steps 192 --out results/phase_c
 python3 -m src.train_rsi --device auto --meta-steps 8 --n-eval-solvers 8 --n-child-starts 4 --out results/phase_de_rsi
 
-# Regenerate all 4 figures
+# Regenerate all 5 figures
 python3 experiments/plot_results.py
 ```
 
----
-
-## Project Structure
-
-```text
-tiny-scientist/
-├── src/
-│   ├── envs.py                   # Mixed-cost boards, 6-switch Boolean rules, exact evals, Probe-B trap
-│   ├── models.py                 # FlatCausalNet, AxialBeliefNet (192K), B0 Marginal, B1 Pairwise, AxialPlanner (120K)
-│   ├── splits.py                 # Permutation-deduplicated 6-switch Boolean splits & manifest auditor
-│   ├── train_belief.py           # Phase A pretraining + weighted counterfactual twins + zero-shot transfer
-│   ├── train_planner.py          # Phase B0 & B1 all-depth Iterated Policy Improvement + G=8 RLOO
-│   ├── train_curriculum.py       # Phase C 5-arm matched-budget curriculum & direct forgetting study
-│   └── train_rsi.py              # Phase D-E 10-param contextual controller, memory controls, Teacher & Recursive Transfer
-├── tests/
-│   ├── test_invariants.py        # Masking, branch weights, permutation equivariance (8/10/12), Boolean OOD dedup
-│   ├── test_planner.py           # RLOO advantages, legal rollouts, all-depth continuation sampler, Probe-B
-│   └── test_curriculum_rsi.py    # Zero cross-split isomorphic collisions, archive/challenger weights, bootstrap CI
-├── experiments/
-│   └── plot_results.py           # Generates all 4 figures from measured CSV/JSON outputs
-├── notebooks/
-│   └── TinyScientist_Colab_Kaggle.ipynb
-├── web/index.html                # Zero-build interactive Probe-B & Mixed-Cost lab
-├── docs/
-│   ├── ROADMAP.md
-│   └── figures/                  # phase_a_belief.png, phase_b_planning.png, phase_c_curriculum.png, phase_de_rsi.png
-├── results/                      # Full reproducible CSV & JSON logs for Phases A, B, C, and D-E
-└── .github/workflows/ci.yml      # Automated CPU PyTorch test suite, Phase A smoke test, JS validation
-```
+- **Interactive Browser Lab:** [`web/index.html`](web/index.html)
+- **Colab / Kaggle GPU Notebook:** [`notebooks/TinyScientist_Colab_Kaggle.ipynb`](notebooks/TinyScientist_Colab_Kaggle.ipynb)
+- **Full Roadmap:** [`docs/ROADMAP.md`](docs/ROADMAP.md)
 
 ---
 

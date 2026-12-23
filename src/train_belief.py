@@ -235,7 +235,12 @@ def main(argv: list[str] | None = None) -> int:
         python=platform.python_version(),
         torch=str(torch.__version__),
     )
-    (out_dir / "config.json").write_text(json.dumps(conf, indent=2), encoding="utf-8")
+    meta_path = out_dir / "config.json"
+    if opt.resume:
+        if not meta_path.exists() or json.loads(meta_path.read_text(encoding="utf-8")) != conf:
+            p.error("Resume requires matching original flags, device, and software versions.")
+    else:
+        meta_path.write_text(json.dumps(conf, indent=2), encoding="utf-8")
     print("Phase A config:", json.dumps(conf), flush=True)
 
     rows = []

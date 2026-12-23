@@ -150,7 +150,7 @@ def rollout_paired_batch(
     rng: torch.Generator,
     device: torch.device,
 ):
-    """All-depth paired continuation-outcome rollout on supplied boards (zero DP oracle)."""
+    """Branching-depth (t in {0, 1, 2}) paired continuation-outcome rollout on supplied boards (zero DP oracle)."""
     n_boards = len(m)
     h = torch.randint(K, (n_boards,), generator=rng).to(device)
     m, cost = m.to(device), cost.to(device)

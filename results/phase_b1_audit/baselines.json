@@ -1,0 +1,18 @@
+{
+  "learned_greedy": {
+    "orig_dev": 0.85612,
+    "fresh_rand512": 0.84391,
+    "fresh_ood512": 0.83521,
+    "fresh_eq5x8": 0.74495,
+    "p52_opt_first": 0.7532,
+    "p52_secret_id": 0.8766
+  },
+  "exact_dp": {
+    "orig_dev": 0.91504,
+    "fresh_rand512": 0.90625,
+    "fresh_ood512": 0.8938,
+    "fresh_eq5x8": 0.77051,
+    "p52_opt_first": 1.0,
+    "p52_secret_id": 1.0
+  }
+}

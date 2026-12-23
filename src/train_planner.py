@@ -146,9 +146,13 @@ def evaluate_policy(
     mode: str,
     device: torch.device,
     budget_init: int = 4,
+    eval_seed: int = 50505,
 ) -> float:
     if planner is not None:
         planner.eval()
+    rng_state = torch.get_rng_state() if mode == "random" else None
+    if mode == "random":
+        torch.manual_seed(eval_seed)
     rewards = []
     k = tables.size(2)
     for m, c in zip(tables.split(16), costs.split(16)):
@@ -163,6 +167,8 @@ def evaluate_policy(
             budget_init=budget_init,
         )[0]
         rewards.append(r.cpu())
+    if rng_state is not None:
+        torch.set_rng_state(rng_state)
     if planner is not None:
         planner.train()
     return torch.cat(rewards).mean().item()
@@ -260,9 +266,9 @@ def sample_continuation_batch(
     """Sample paired (s_t, a_1, r_1) and (s_t, a_2, r_2) continuation outcomes (zero DP oracle).
 
     - When `all_depths=False`: samples only from t=0 (draft B1 control).
-    - When `all_depths=True`: rolls out continuation policy to a random prefix depth t in {0,1,2,3},
-      then branches on 2 distinct legal probes (uniform over cost-1 & cost-2) and finishes with
-      the continuation policy to observe verifiable terminal singleton rewards {0, 1}.
+    - When `all_depths=True`: rolls out continuation policy across branching depths t in {0, 1, 2}
+      (stopping before forced last-move states that have fewer than 2 legal actions), then branches
+      on 2 distinct legal probes and finishes with the continuation policy to observe terminal {0, 1} reward.
     """
     m, cost = sample_mixed_cost_boards(n_boards, rng)
     h = torch.randint(K, (n_boards,), generator=rng)

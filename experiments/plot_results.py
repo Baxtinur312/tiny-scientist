@@ -305,11 +305,81 @@ def plot_phase_de() -> None:
     plt.close(fig)
 
 
+def plot_phase_b1_audit() -> None:
+    p_scores = RESULTS / "phase_b1_audit" / "scores.csv"
+    p_base = RESULTS / "phase_b1_audit" / "baselines.json"
+    if not p_scores.exists() or not p_base.exists():
+        return
+    rows = load_csv(p_scores)
+    base = json.loads(p_base.read_text(encoding="utf-8"))
+    g = base["learned_greedy"]
+    dp = base["exact_dp"]
+
+    arms = [
+        ("pair_t0_37k", "Pair 37K\n(t=0)"),
+        ("pair_d02_37k", "Pair 37K\n(d=0..2)"),
+        ("axial_d02_37k", "Axial 38K\n(d=0..2)"),
+        ("axial_d02_120k_pi1", "Axial 120K\n(PI-1)"),
+        ("axial_d02_120k_pi2", "Axial 120K\n(PI-2)"),
+        ("axial_multiregime_120k", "Axial 120K\n(Multi-Reg)"),
+    ]
+
+    def avg(arm: str, col: str) -> float:
+        vals = [float(r[col]) * 100.0 for r in rows if r["arm"] == arm]
+        return float(np.mean(vals)) if vals else 0.0
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.6, 4.9), dpi=160)
+    x = np.arange(len(arms))
+    w = 0.35
+
+    r512 = [avg(a, "fresh_rand512_best") for a, _ in arms]
+    o512 = [avg(a, "fresh_ood512_best") for a, _ in arms]
+    r512_fin = [avg(a, "fresh_rand512_final") for a, _ in arms]
+
+    b1 = ax1.bar(x - w / 2, r512, w, color="#2563eb", label="Fresh 512 Mixed-Cost (best)")
+    b2 = ax1.bar(x + w / 2, o512, w, color="#7c3aed", label="Fresh 512 OOD XOR/Maj (best)")
+    ax1.scatter(x - w / 2, r512_fin, color="#f59e0b", zorder=5, s=34, marker="D", label="Fresh 512 Mixed-Cost (final)")
+    for xi, vb, vf in zip(x, r512, r512_fin):
+        ax1.text(xi - w / 2, max(vb, vf) + 0.32, f"{vf:.1f}", ha="center", va="bottom", fontsize=7.6, color="#b45309", fontweight="bold")
+    ax1.bar_label(b2, fmt="%.1f", padding=2, fontsize=7.8)
+    ax1.axhline(g["fresh_rand512"] * 100, color="#2563eb", ls=":", lw=1.2, label="Greedy (rand512)")
+    ax1.axhline(dp["fresh_rand512"] * 100, color="#15803d", ls="--", lw=1.2, label="Exact DP (rand512)")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([lbl for _, lbl in arms], fontsize=8.1)
+    ax1.set_ylim(78, 94)
+    ax1.set_ylabel("Unique Identification Rate (%)")
+    ax1.set_title("Matched-Budget (32,768 eps) 1-Factor B1 Ablations (3 Seeds)")
+    ax1.legend(loc="lower right", fontsize=7.5, ncol=2)
+
+    # Panel B: Sealed 52 Balanced Puzzles & Held-Out 5x8 Equal-Cost Random Boards
+    p52_opt = [avg(a, "p52_opt_first_best") for a, _ in arms]
+    p52_id = [avg(a, "p52_secret_id_best") for a, _ in arms]
+    eq5 = [avg(a, "fresh_eq5x8_best") for a, _ in arms]
+    p1 = ax2.bar(x - 0.26, p52_opt, 0.25, color="#ea580c", label="52 Puzzles: Optimal 1st Move")
+    p2 = ax2.bar(x, p52_id, 0.25, color="#059669", label="52 Puzzles: Secret ID")
+    p3 = ax2.bar(x + 0.26, eq5, 0.25, color="#0284c7", label="256 Random 5×8 Equal-Cost")
+    ax2.bar_label(p1, fmt="%.1f", padding=2, fontsize=7.4)
+    ax2.bar_label(p2, fmt="%.1f", padding=2, fontsize=7.4)
+    ax2.axhline(g["p52_opt_first"] * 100, color="#ea580c", ls=":", lw=1.2, label="Greedy 52-Puz 1st Move")
+    ax2.axhline(g["p52_secret_id"] * 100, color="#059669", ls=":", lw=1.2, label="Greedy 52-Puz Secret ID")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels([lbl for _, lbl in arms], fontsize=8.1)
+    ax2.set_ylim(55, 102)
+    ax2.set_ylabel("Accuracy / Identification Rate (%)")
+    ax2.set_title("Sealed 52 Balanced-Probe Puzzles & 5×8 Equal-Cost Transfer")
+    ax2.legend(loc="lower right", fontsize=7.4, ncol=2)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES / "phase_b1_audit.png")
+    plt.close(fig)
+
+
 def main() -> int:
     FIGURES.mkdir(parents=True, exist_ok=True)
     setup_style()
     plot_phase_a()
     plot_phase_b()
+    plot_phase_b1_audit()
     plot_phase_c()
     plot_phase_de()
     print(f"Saved figures to {FIGURES}")

@@ -148,12 +148,13 @@ class MarginalPolicyHead(nn.Module):
 class PairwisePolicyHead(nn.Module):
     """Phase B1-Orig baseline: depth-2 pairwise (i, j, c) MLP over frozen cell embeddings."""
 
-    def __init__(self, d_cell: int = 64, d_pair: int = 48):
+    def __init__(self, d_cell: int = 64, d_pair: int = 48, d_proj: int = 24):
         super().__init__()
-        # Per-pair cell features: cell_i (d), cell_j (d), bit_i, bit_j, cost_i, cost_j, budget, col_prob
-        self.cell_proj = nn.Linear(d_cell, 24)
+        self.d_proj = d_proj
+        # Per-pair cell features: cell_i (d_proj), cell_j (d_proj), bit_i, bit_j, cost_i, cost_j, budget, col_prob
+        self.cell_proj = nn.Linear(d_cell, d_proj)
         self.pair_mlp = nn.Sequential(
-            nn.Linear(24 * 2 + 6, d_pair),
+            nn.Linear(d_proj * 2 + 6, d_pair),
             nn.SiLU(),
             nn.Linear(d_pair, d_pair),
             nn.SiLU(),
@@ -174,9 +175,10 @@ class PairwisePolicyHead(nn.Module):
     ) -> torch.Tensor:
         del obs, row_prob
         b, r, c, _ = cells.shape
-        z = self.cell_proj(cells)  # (B, R, C, 24)
-        zi = z[:, :, None, :, :].expand(b, r, r, c, 24)
-        zj = z[:, None, :, :, :].expand(b, r, r, c, 24)
+        dp = self.d_proj
+        z = self.cell_proj(cells)  # (B, R, C, dp)
+        zi = z[:, :, None, :, :].expand(b, r, r, c, dp)
+        zj = z[:, None, :, :, :].expand(b, r, r, c, dp)
         bi = m[:, :, None, :, None].float().expand(b, r, r, c, 1)
         bj = m[:, None, :, :, None].float().expand(b, r, r, c, 1)
         ci = (costs.float() / 2.0)[:, :, None, None, None].expand(b, r, r, c, 1)
