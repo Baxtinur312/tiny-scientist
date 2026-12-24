@@ -1241,7 +1241,7 @@ def simulate_corr_episodes(
     rng: torch.Generator,
     temperature: float = 0.65,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Differentiable batched simulator with Rao-Blackwellized proper posterior reward + KL anchor (0 DP, 0 eps!)."""
+    """Differentiable batched simulator with shaped posterior-blended reward + KL anchor (0 DP, 0 eps!)."""
     device = m.device
     b, r = m.shape[0], m.shape[1]
     n0 = torch.zeros((b, r), dtype=torch.long, device=device)
@@ -1287,7 +1287,7 @@ def simulate_corr_episodes(
     with torch.no_grad():
         _, cl_fin = belief_net(m, bank, n0, n1, cal_eq, cal_neq, cost)
         cp_fin = cl_fin.softmax(dim=-1)
-        # Stabilized Rao-Blackwellized proper posterior reward (zero exact Bayes, zero overconfidence!)
+        # Shaped posterior-blended reward (improper probability score; belief net is frozen during planner training)
         rew = 0.5 * (cp_fin.argmax(dim=-1) == h).float() + 0.5 * cp_fin[idx, h]
     return rew, logp_sum, ent_sum, kl_sum
 
@@ -1336,7 +1336,7 @@ def train_dp_free_corr_planner(
     ]
 
     t0 = time.perf_counter()
-    # Stage 1: Paired Monte Carlo counterfactual rollouts with proper posterior reward cp_end[ik, hk]
+    # Stage 1: Paired Monte Carlo counterfactual rollouts with shaped posterior-blended reward
     for step in range(1, pi_steps + 1):
         u = max(0.0, (step - warm) / max(pi_steps - warm, 1))
         opt.param_groups[0]["lr"] = 0.0012 * min(step / warm, 1.0) * (0.55 + 0.45 * math.cos(math.pi * u))
@@ -1417,7 +1417,7 @@ def train_dp_free_corr_planner(
 
                 _, cl_end = belief_net(mk, bkk, n0k, n1k, cek, cnk, ck)
                 cp_end = cl_end.softmax(dim=-1)
-                # Proper posterior scoring rule on true secret hk (no overconfidence bias!)
+                # Shaped posterior-blended reward on true secret hk (improper probability score; belief net is frozen)
                 rb = 0.5 * (cp_end.argmax(dim=-1) == hk).float() + 0.5 * cp_end[ik, hk]
                 r_est[:, aj] = rb.view(nb, k_mc).mean(dim=1)
 

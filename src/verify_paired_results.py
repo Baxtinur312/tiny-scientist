@@ -547,10 +547,12 @@ def verify_b5_4_correlated(root: Path, manifest: dict, stats: dict[str, int]) ->
             _check_crossed_ci_pp(lb1_list, r["bankgrid_voi_eig_srch12"], row["ci95_crossed_lb1_vs_bankgrid12_pp"], f"{split_key}:{sname}:crossed_lb1_vs_bg12", stats)
             _check_ci_pp(r["dp_free_corr_0search"], r["oracle_prior_corr_voi_eig_srch12"], row["ci95_neural0_vs_oracle_srch_pp"], f"{split_key}:{sname}:vs_oracle", stats)
 
-    # Verify DP gap decomposition & Seed-11 probe refit CSVs against confirm128 raw arrays
+    # Verify DP gap decomposition, Seed-11 probe refit, & zero-obs cross-row CSVs (internal arithmetic + unique keys!)
     p_dec = root / "results" / "phase_b5_4_correlated" / "corr_dp_decomposition.csv"
     dec_rows = _read_csv(p_dec)
     _require(len(dec_rows) == 5 and conf_raw_cache is not None, "Expected 5 seeds in corr_dp_decomposition.csv")
+    dec_seeds = [dr["seed"] for dr in dec_rows]
+    _require(len(set(dec_seeds)) == 5 and set(dec_seeds) == {"11", "22", "33", "44", "55"}, f"DPDecomp expected unique seeds 11..55, got {dec_seeds}")
     c8 = conf_raw_cache["8x8_bank2_cold_b5"]
     dp_m = statistics.mean(c8["exact_joint_corr_dp"])
     for dr in dec_rows:
@@ -561,18 +563,180 @@ def verify_b5_4_correlated(root: Path, manifest: dict, stats: dict[str, int]) ->
         _require(abs(float(dr["nn0_ret"]) - s_m) <= 5.51e-6, f"DPDecomp nn0_ret mismatch s={s}")
         _require(
             abs((float(dr["exact_dp_ret"]) - float(dr["dp_act_nn_commit_ret"])) * 100.0 - float(dr["dp_traj_terminal_belief_gap_pp"])) <= 0.0051,
-            f"DPDecomp belief gap arithmetic mismatch s={s}",
+            f"DPDecomp dp_traj belief gap arithmetic mismatch s={s}",
+        )
+        _require(
+            abs((float(dr["nn_act_exact_commit_ret"]) - float(dr["nn0_ret"])) * 100.0 - float(dr["nn_traj_terminal_belief_gap_pp"])) <= 0.0051,
+            f"DPDecomp nn_traj terminal belief gap arithmetic mismatch s={s}",
         )
         _require(
             abs((float(dr["exact_dp_ret"]) - float(dr["nn_act_exact_commit_ret"])) * 100.0 - float(dr["pure_planner_action_gap_pp"])) <= 0.0051,
             f"DPDecomp planner gap arithmetic mismatch s={s}",
         )
+        _require(
+            abs((float(dr["exact_dp_ret"]) - float(dr["nn0_ret"])) * 100.0 - (float(dr["nn_traj_terminal_belief_gap_pp"]) + float(dr["pure_planner_action_gap_pp"]))) <= 0.0101,
+            f"DPDecomp total gap sum mismatch s={s}",
+        )
 
     p_ref = root / "results" / "phase_b5_4_correlated" / "corr_probe_refit_audit.csv"
     ref_rows = _read_csv(p_ref)
     _require(len(ref_rows) == 6, f"Expected 6 rows (5 linear + 1 MLP) in corr_probe_refit_audit.csv, got {len(ref_rows)}")
+    ref_keys = [(r["seed"], r["probe_type"], r["probe_seed"]) for r in ref_rows]
+    expected_ref_keys = {("11", "linear_65p", str(ps)) for ps in (11, 101, 202, 303, 404)} | {("11", "mlp_64_32_1", "11")}
+    _require(len(set(ref_keys)) == 6 and set(ref_keys) == expected_ref_keys, f"ProbeRefit unexpected keys: {ref_keys}")
+    for r in ref_rows:
+        recomp_delta = float(r["probe_trust_corrob"]) - float(r["probe_trust_contra"])
+        _require(
+            abs(recomp_delta - float(r["delta_probe_mean"])) <= 0.00055,
+            f"ProbeRefit delta_probe_mean arithmetic mismatch {r['probe_type']}/{r['probe_seed']}: {recomp_delta:.5f} vs {r['delta_probe_mean']}",
+        )
     _require(sum(1 for r in ref_rows if r["probe_type"] == "linear_65p" and float(r["delta_probe_mean"]) > 0.05) == 5, "Seed-11 linear refit check failed")
     _require(any(r["probe_type"] == "mlp_64_32_1" and float(r["delta_probe_mean"]) > 0.30 for r in ref_rows), "Seed-11 MLP probe check failed")
+
+    p_zo = root / "results" / "phase_b5_4_correlated" / "corr_zero_obs_cross_row.csv"
+    zo_rows = _read_csv(p_zo)
+    zo_seeds = [r["seed"] for r in zo_rows]
+    _require(len(set(zo_seeds)) == 5 and set(zo_seeds) == {"11", "22", "33", "44", "55"}, f"ZeroObs expected unique seeds 11..55, got {zo_seeds}")
+    for r in zo_rows:
+        _require(abs((float(r["exact_trust_corrob"]) - float(r["exact_trust_contra"])) - float(r["delta_exact_mean"])) <= 0.00055, f"ZeroObs exact delta mismatch s={r['seed']}")
+        _require(abs((float(r["probe_trust_corrob"]) - float(r["probe_trust_contra"])) - float(r["delta_probe_mean"])) <= 0.00055, f"ZeroObs probe delta mismatch s={r['seed']}")
+        _require(abs((float(r["pick_target_bank_corrob"]) - float(r["pick_target_bank_contra"])) - float(r["delta_pick_target_bank"])) <= 0.00055, f"ZeroObs action delta mismatch s={r['seed']}")
+
+    # Verify persisted per-board counterfactuals against corr_zero_obs_cross_row.csv
+    p_cf = root / "results" / "phase_b5_4_correlated" / "corr_counterfactual_boards.json"
+    _require(p_cf.exists(), f"Missing persisted counterfactual boards JSON: {p_cf}")
+    cf = json.loads(p_cf.read_text(encoding="utf-8"))
+    _require(int(cf["n_boards"]) == 1024 and len(cf["exact_trust_corrob"]) == 1024, "Counterfactual board count mismatch")
+    for r in zo_rows:
+        s = r["seed"]
+        cs = cf["per_seed"][s]
+        _require(abs(statistics.mean(cs["probe_trust_corrob"]) - float(r["probe_trust_corrob"])) <= 0.00055, f"CF probe_corrob mismatch s={s}")
+        _require(abs(statistics.mean(cs["probe_trust_contra"]) - float(r["probe_trust_contra"])) <= 0.00055, f"CF probe_contra mismatch s={s}")
+        _require(abs(statistics.mean(cs["pick_target_bank_corrob"]) - float(r["pick_target_bank_corrob"])) <= 0.00055, f"CF action_corrob mismatch s={s}")
+        _require(abs(statistics.mean(cs["pick_target_bank_contra"]) - float(r["pick_target_bank_contra"])) <= 0.00055, f"CF action_contra mismatch s={s}")
+
+    # Verify exact telescoping breakdown & target ceilings
+    p_tele = root / "results" / "phase_b5_4_correlated" / "corr_telescoping_and_drift.csv"
+    tele_rows = _read_csv(p_tele)
+    _require(len(tele_rows) == 10, f"Expected 10 rows (2 splits x 5 seeds) in corr_telescoping_and_drift.csv, got {len(tele_rows)}")
+    tele_keys = {(r["split"], r["seed"]) for r in tele_rows}
+    _require(len(tele_keys) == 10, "Duplicate keys in corr_telescoping_and_drift.csv")
+    for tr in tele_rows:
+        gap_recomp = (float(tr["exact_dp_ret"]) - float(tr["nn0_ret"])) * 100.0
+        _require(abs(gap_recomp - float(tr["total_gap_pp"])) <= 0.0055, f"Telescoping total gap mismatch {tr['split']}:{tr['seed']}")
+        parts_sum = sum(float(tr[f"loss_dec{k}_pp"]) for k in range(1, 6)) + float(tr["loss_final_guess_pp"])
+        _require(abs(parts_sum - float(tr["total_gap_pp"])) <= 0.0055, f"Telescoping additive sum mismatch {tr['split']}:{tr['seed']}")
+
+    p_ceil = root / "results" / "phase_b5_4_correlated" / "corr_target_ceilings.csv"
+    ceil_rows = _read_csv(p_ceil)
+    _require(len(ceil_rows) == 2, f"Expected 2 rows in corr_target_ceilings.csv, got {len(ceil_rows)}")
+    for cr in ceil_rows:
+        _require(
+            float(cr["heur_continuation_alone_s11_ret"]) < float(cr["exact_1step_voi_eig_ret"]) < float(cr["pi_round1_ceiling_ret"]) < float(cr["pi_round3_ceiling_ret"]) <= float(cr["exact_dp_ret"]) + 1e-6,
+            f"Target ceiling ordering violated in {cr['split']}",
+        )
+
+    # Verify Fitted Indep/Joint & LearnedBelief lookahead baselines CSV vs JSON
+    p_flb = root / "results" / "phase_b5_4_correlated" / "corr_fitted_and_lb_baselines.csv"
+    p_flb_j = root / "results" / "phase_b5_4_correlated" / "corr_fitted_and_lb_boards.json"
+    flb_rows = _read_csv(p_flb)
+    flb_raw = json.loads(p_flb_j.read_text(encoding="utf-8"))
+    _require(len(flb_rows) == 10, f"Expected 10 rows in corr_fitted_and_lb_baselines.csv, got {len(flb_rows)}")
+    for fr in flb_rows:
+        sk, sn, n_b = fr["split"], fr["suite"], int(fr["n_boards"])
+        srec = flb_raw["splits"][sk][sn]
+        _check_series(srec["lb_3step"], n_b, fr["lb_3step_ret"], f"FLB:{sk}:{sn}:lb_3step", stats)
+        if fr["lb_dp_ret"] != "NA":
+            _check_series(srec["lb_dp"], n_b, fr["lb_dp_ret"], f"FLB:{sk}:{sn}:lb_dp", stats)
+        if int(fr["n_banks"]) == 2:
+            for mk in ("fitted_indep_0search", "fitted_joint_0search", "fitted_indep_srch12", "fitted_joint_srch12", "fitted_joint_dp"):
+                _check_series(srec[mk], n_b, fr[f"{mk}_ret"], f"FLB:{sk}:{sn}:{mk}", stats)
+
+    # Verify Stage 2 & Stage 3 dev64 ablation CSVs vs JSONs
+    p_s2 = root / "results" / "phase_b5_4_correlated" / "corr_stage2_dev64_ablations.csv"
+    p_s2_j = root / "results" / "phase_b5_4_correlated" / "corr_stage2_dev64_boards.json"
+    s2_rows = _read_csv(p_s2)
+    s2_raw = json.loads(p_s2_j.read_text(encoding="utf-8"))
+    _require(len(s2_rows) == 30, f"Expected 30 rows (6 arms x 5 suites) in corr_stage2_dev64_ablations.csv, got {len(s2_rows)}")
+    for sr in s2_rows:
+        ps = [s2_raw[sr["arm"]][sr["suite"]]["per_seed"][str(s)] for s in (11, 22, 33, 44, 55)]
+        mean_v = statistics.mean(statistics.mean(a) for a in ps)
+        _require(abs(mean_v - float(sr["ret"])) <= 5.51e-6, f"Stage2 ret mismatch {sr['arm']}:{sr['suite']}")
+        stats["means"] += 1
+
+    p_s3 = root / "results" / "phase_b5_4_correlated" / "corr_stage3_dev64_2x2.csv"
+    p_s3_j = root / "results" / "phase_b5_4_correlated" / "corr_stage3_dev64_boards.json"
+    s3_rows = _read_csv(p_s3)
+    s3_raw = json.loads(p_s3_j.read_text(encoding="utf-8"))
+    _require(len(s3_rows) == 40, f"Expected 40 rows (8 arms x 5 suites) in corr_stage3_dev64_2x2.csv, got {len(s3_rows)}")
+    for sr in s3_rows:
+        ps = [s3_raw["arms"][sr["arm"]][sr["suite"]]["per_seed"][str(s)] for s in (11, 22, 33, 44, 55)]
+        mean_v = statistics.mean(statistics.mean(a) for a in ps)
+        _require(abs(mean_v - float(sr["ret"])) <= 5.51e-6, f"Stage3 ret mismatch {sr['arm']}:{sr['suite']}")
+        stats["means"] += 1
+
+    # Verify brand-new locked confirm128_v2 split (manifest digests, means, per-seed, DP bound, CIs!)
+    v2_spec = manifest["splits"]["phase_b5_4_corr_confirm128_v2"]
+    v2_rows = _read_csv(root / v2_spec["csv"])
+    v2_raw = json.loads((root / v2_spec["raw_json"]).read_text(encoding="utf-8"))
+    v2_by = {r["suite"]: r for r in v2_rows}
+    seeds_v2 = v2_spec["seeds_trained"]
+    for sname, cfg in v2_spec["suites"].items():
+        row = v2_by[sname]
+        r = v2_raw[sname]
+        nb = int(cfg["n_boards"])
+        m, c, bk, _, _, ce, cn = sample_corr_bank_boards(
+            nb, int(cfg["size"]), int(cfg["size"]), torch.Generator().manual_seed(int(cfg["seed"])),
+            cost_regime=cfg["cost_regime"], n_banks=int(cfg["n_banks"]),
+            k_cal_single=int(cfg["k_cal_single"]), cost_coupled=bool(cfg["cost_coupled"]),
+        )
+        got_dig = _corr_boards_digest(m, c, bk, ce, cn)
+        _require(got_dig == cfg["boards_sha256"] == row["boards_sha256"] == r["boards_sha256"], f"confirm128_v2:{sname} digest mismatch")
+        stats["digests"] += 1
+        dp_arr = r["exact_joint_corr_dp"]
+        check_ks = [
+            "bankgrid_0search", "bankgrid_voi_eig_srch12", "bankgrid_dp", "lb_3step",
+            "dp_free_corr_0search", "s3_winner_0search", "oracle_prior_corr_voi_eig_srch12", "exact_joint_corr_dp",
+        ]
+        if int(cfg["n_banks"]) == 2:
+            check_ks.extend(["fitted_joint_0search", "fitted_joint_srch12"])
+        for ck in check_ks:
+            _check_series(r[ck], nb, row[f"{ck}_ret"], f"confirm128_v2:{sname}:{ck}", stats)
+            if ck != "exact_joint_corr_dp":
+                _require(all(v <= dp + 1.1e-6 for v, dp in zip(r[ck], dp_arr)), f"confirm128_v2:{sname}:{ck} exceeds Exact DP")
+        for nk in ("dp_free_corr_0search", "s3_winner_0search", "lb_3step"):
+            _check_per_seed_consistency(r["per_seed"][nk], r[nk], seeds_v2, f"confirm128_v2:{sname}:{nk}", stats)
+        nn0_ps = [r["per_seed"]["dp_free_corr_0search"][str(s)] for s in seeds_v2]
+        s3_ps = [r["per_seed"]["s3_winner_0search"][str(s)] for s in seeds_v2]
+        diff_ps = [[s3_ps[si][i] - nn0_ps[si][i] for i in range(nb)] for si in range(len(seeds_v2))]
+        _check_crossed_ci_pp(diff_ps, [0.0] * nb, row["ci95_crossed_s3_vs_nn0_pp"], f"confirm128_v2:{sname}:crossed_s3_vs_nn0", stats)
+        _check_seed_t_ci_pp(diff_ps, [0.0] * nb, row["ci95_seed_t_s3_vs_nn0_pp"], f"confirm128_v2:{sname}:seed_t_s3_vs_nn0", stats)
+        _check_crossed_ci_pp(s3_ps, r["bankgrid_voi_eig_srch12"], row["ci95_crossed_s3_vs_bankgrid12_pp"], f"confirm128_v2:{sname}:crossed_s3_vs_bg12", stats)
+        _check_seed_t_ci_pp(s3_ps, r["bankgrid_voi_eig_srch12"], row["ci95_seed_t_s3_vs_bankgrid12_pp"], f"confirm128_v2:{sname}:seed_t_s3_vs_bg12", stats)
+
+    # Verify 4x (7,200-step) belief-net scaling CSVs & JSONs (isolated results/phase_b5_4_belief4x/)
+    b4x_dir = root / "results" / "phase_b5_4_belief4x"
+    b4x_zo = _read_csv(b4x_dir / "belief4x_zero_obs_cross_row.csv")
+    _require(len(b4x_zo) == 5 and {r["seed"] for r in b4x_zo} == {"11", "22", "33", "44", "55"}, "belief4x zero-obs expected 5 unique seeds")
+    for r in b4x_zo:
+        _require(abs((float(r["probe_trust_corrob"]) - float(r["probe_trust_contra"])) - float(r["delta_probe_mean"])) <= 0.00055, f"belief4x zero-obs delta mismatch s={r['seed']}")
+    b4x_lk = _read_csv(b4x_dir / "belief4x_lookahead_comparison.csv")
+    b4x_lk_j = json.loads((b4x_dir / "belief4x_lookahead_boards.json").read_text(encoding="utf-8"))
+    _require(len(b4x_lk) == 10, f"Expected 10 rows in belief4x_lookahead_comparison.csv, got {len(b4x_lk)}")
+    for lr in b4x_lk:
+        sk, sn, nb_l = lr["split"], lr["suite"], int(lr["n_boards"])
+        srec = b4x_lk_j[sk][sn]
+        _check_series(srec["lb1_4x"], nb_l, lr["lb1_4x_ret"], f"belief4x:{sk}:{sn}:lb1", stats)
+        _check_series(srec["lb3_4x"], nb_l, lr["lb3_4x_ret"], f"belief4x:{sk}:{sn}:lb3", stats)
+        if lr["lbdp_4x_ret"] != "NA":
+            _check_series(srec["lbdp_4x"], nb_l, lr["lbdp_4x_ret"], f"belief4x:{sk}:{sn}:lbdp", stats)
+    b4x_pl = _read_csv(b4x_dir / "belief4x_planners_dev64.csv")
+    b4x_pl_j = json.loads((b4x_dir / "belief4x_planners_dev64_boards.json").read_text(encoding="utf-8"))
+    _require(len(b4x_pl) == 25, f"Expected 25 rows (5 arms x 5 suites) in belief4x_planners_dev64.csv, got {len(b4x_pl)}")
+    for pr in b4x_pl:
+        ps = [b4x_pl_j[pr["arm"]][pr["suite"]]["per_seed"][str(s)] for s in (11, 22, 33, 44, 55)]
+        _require(abs(statistics.mean(statistics.mean(a) for a in ps) - float(pr["ret"])) <= 5.51e-6, f"belief4x planner ret mismatch {pr['arm']}:{pr['suite']}")
+        stats["means"] += 1
 
 
 def _file_sha256(path: Path) -> str:
@@ -679,6 +843,23 @@ def verify_live_replay_spot_checks(root: Path, manifest: dict, stats: dict[str, 
             _require(abs(v_dp - rec["exact_joint_corr_dp"][i]) < 1e-6, f"Live replay mismatch B5.4 {sname} DP[{i}]")
             stats["classical_replays"] += 6
 
+    # 4. Phase B5.4 confirm128_v2 classical replay (ALWAYS runs, even in CI!)
+    v2_sp = manifest["splits"]["phase_b5_4_corr_confirm128_v2"]
+    v2_raw = json.loads((root / v2_sp["raw_json"]).read_text(encoding="utf-8"))
+    cfg2 = v2_sp["suites"]["8x8_bank2_cal1_b4"]
+    rec2 = v2_raw["8x8_bank2_cal1_b4"]
+    mc2, cc2, bkc2, _, _, cec2, cnc2 = sample_corr_bank_boards(
+        int(cfg2["n_boards"]), 8, 8, torch.Generator().manual_seed(int(cfg2["seed"])),
+        cost_regime=cfg2["cost_regime"], n_banks=int(cfg2["n_banks"]),
+        k_cal_single=int(cfg2["k_cal_single"]), cost_coupled=bool(cfg2["cost_coupled"]),
+    )
+    for i in range(k_slice):
+        v_bg2 = evaluate_bankgrid_on_corr(mc2[i], cc2[i], bkc2[i], cec2[i], cnc2[i], int(cfg2["budget"]), "s12", 2, 12, 3)["expected_return"]
+        v_dp2 = solve_exact_corr_dp(mc2[i], cc2[i], bkc2[i], cec2[i], cnc2[i], int(cfg2["budget"]), 2)[0]
+        _require(abs(v_bg2 - rec2["bankgrid_voi_eig_srch12"][i]) < 1e-6, f"Live replay mismatch confirm128_v2 BG+S12[{i}]")
+        _require(abs(v_dp2 - rec2["exact_joint_corr_dp"][i]) < 1e-6, f"Live replay mismatch confirm128_v2 DP[{i}]")
+        stats["classical_replays"] += 2
+
     # Part B: Hashed checkpoint integrity + neural replay when local `.pt` exist on disk
     hash_p = root / "results" / "checkpoint_hashes.json"
     _require(hash_p.exists(), f"Missing checkpoint hash manifest: {hash_p}")
@@ -738,6 +919,28 @@ def verify_live_replay_spot_checks(root: Path, manifest: dict, stats: dict[str, 
             _require(abs(v_n0 - rec["per_seed"]["dp_free_corr_0search"]["11"][i]) < 1e-5, f"Neural replay mismatch B5.4 NN0 s11[{i}]")
             _require(abs(v_lb - rec["per_seed"]["learned_belief_1step"]["11"][i]) < 1e-5, f"Neural replay mismatch B5.4 LB1 s11[{i}]")
             stats["neural_ckpt_replays"] += 2
+
+        # Replay confirm128_v2 Seed-11 Stage-3 winner from hashed weights
+        s3_p = root / "results" / "phase_b5_4_correlated" / "checkpoints" / "corr_planner_s3_winner-seed11.pt"
+        if s3_p.exists():
+            pl_s3 = CorrBankPlanner(d_cell=64, d_plan=64, ff=128, n_blocks=2).eval()
+            pl_s3.load_state_dict(torch.load(s3_p, map_location="cpu", weights_only=False)["model"])
+            for i in range(k_slice):
+                v_s3 = evaluate_corr_neural_exact_tree(bn54, pl_s3, mc2[i], cc2[i], bkc2[i], cec2[i], cnc2[i], int(cfg2["budget"]), 2, torch.device("cpu"))["expected_return"]
+                _require(abs(v_s3 - rec2["per_seed"]["s3_winner_0search"]["11"][i]) < 1e-5, f"Neural replay mismatch confirm128_v2 S3 s11[{i}]")
+                stats["neural_ckpt_replays"] += 1
+
+        # Replay 4x belief Seed-11 LB-1Step on confirm128 8x8_bank2_cal1_b4[0:4]
+        b4x_p = root / "results" / "phase_b5_4_belief4x" / "checkpoints" / "corr_belief-seed11.pt"
+        if b4x_p.exists():
+            bn4x = CorrBankBeliefNet(d=64, ff=160, depth=3).eval()
+            bn4x.load_state_dict(torch.load(b4x_p, map_location="cpu", weights_only=False)["model"])
+            b4x_j = json.loads((root / "results" / "phase_b5_4_belief4x" / "belief4x_lookahead_boards.json").read_text(encoding="utf-8"))
+            b4x_rec = b4x_j["phase_b5_4_corr_confirm128"]["8x8_bank2_cal1_b4"]["per_seed"]["lb1_4x"]["11"]
+            for i in range(k_slice):
+                v_lb4 = evaluate_corr_learned_belief_1step(bn4x, mc[i], cc[i], bkc[i], cec[i], cnc[i], int(cfg["budget"]), 2, torch.device("cpu"))["expected_return"]
+                _require(abs(v_lb4 - b4x_rec[i]) < 1e-5, f"Neural replay mismatch belief4x LB1 s11[{i}]")
+                stats["neural_ckpt_replays"] += 1
 
 
 def verify_all(root: Path = ROOT) -> dict[str, int]:

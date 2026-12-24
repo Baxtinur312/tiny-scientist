@@ -1,0 +1,11 @@
+split,suite,boards_sha256,n_boards,n_banks,nn0_ret,exact_dp_ret,fitted_indep_0search_ret,fitted_joint_0search_ret,fitted_indep_srch12_ret,fitted_joint_srch12_ret,fitted_joint_dp_ret,fitted_joint_0search_med_ms,fitted_joint_srch12_med_ms,fitted_joint_dp_med_ms,ci95_crossed_nn0_vs_fitted_joint0_pp,ci95_seed_t_nn0_vs_fitted_joint0_pp,nn0_seeds_beating_fitted_joint0,lb_3step_ret,lb_3step_med_ms,lb_dp_ret,lb_dp_med_ms
+phase_b5_4_corr_dev64,8x8_bank2_cold_b5,5eabf96f58e5acff,64,2,0.51427,0.6712,0.55612,0.55875,0.5579,0.55989,0.6712,0.518,3.282,153.415,"[-5.81, -3.24]","[-6.18, -2.71]",0/5,0.59505,97.6,0.62427,12856.8
+phase_b5_4_corr_dev64,8x8_bank2_cal1_b4,bb9c58d5c23bd96e,64,2,0.56283,0.60984,0.55011,0.59698,0.58838,0.60059,0.60983,0.351,1.487,5.255,"[-4.39, -2.54]","[-4.35, -2.48]",0/5,0.57074,10.5,0.57118,560.3
+phase_b5_4_corr_dev64,8x8_cost_coupled_cal1_b4,00c3147f61833fd5,64,2,0.51839,0.54263,0.5199,0.54239,0.52179,0.54239,0.54263,0.364,1.61,5.379,"[-3.77, -1.40]","[-4.06, -0.74]",0/5,0.50168,10.1,0.49425,537.6
+phase_b5_4_corr_dev64,12x12_zs_bank2_cal1_b4,ace77334255b897b,64,2,0.48758,0.5538,0.49092,0.54165,0.50699,0.54624,0.5538,0.947,4.073,32.756,"[-7.23, -3.87]","[-7.54, -3.28]",0/5,0.46219,425.3,NA,NA
+phase_b5_4_corr_dev64,9x9_zs_bank3_cal1_b4,b762e4f31c659f62,64,3,0.40023,0.46855,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,0.42838,373.7,NA,NA
+phase_b5_4_corr_confirm128,8x8_bank2_cold_b5,66ac030cce053de9,128,2,0.51366,0.67079,0.55626,0.55862,0.55792,0.56011,0.67079,0.564,3.693,168.369,"[-5.55, -3.50]","[-5.92, -3.07]",0/5,0.60005,2108.4,NA,NA
+phase_b5_4_corr_confirm128,8x8_bank2_cal1_b4,138d270e2ccc00bb,128,2,0.5446,0.5907,0.5255,0.58102,0.56867,0.58557,0.59068,0.398,1.651,5.887,"[-4.58, -2.84]","[-4.73, -2.56]",0/5,0.55229,9.2,0.55232,525.5
+phase_b5_4_corr_confirm128,8x8_cost_coupled_cal1_b4,51ad3f5cc66ae5a8,128,2,0.53132,0.55685,0.53301,0.55599,0.5361,0.55609,0.55685,0.402,1.681,5.997,"[-4.00, -1.37]","[-4.41, -0.52]",0/5,0.51699,9.0,0.50805,501.4
+phase_b5_4_corr_confirm128,12x12_zs_bank2_cal1_b4,01f2ecf442277cfc,128,2,0.50265,0.56399,0.51264,0.55216,0.52702,0.55422,0.56399,1.022,4.445,35.756,"[-6.05, -4.00]","[-6.19, -3.71]",0/5,0.47144,868.8,NA,NA
+phase_b5_4_corr_confirm128,9x9_zs_bank3_cal1_b4,adec8be5aab9e29b,128,3,0.41249,0.47905,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,NA,0.43489,731.5,NA,NA

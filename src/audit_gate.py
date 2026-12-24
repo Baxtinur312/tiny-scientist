@@ -458,6 +458,9 @@ def gate_9_readme_traceability() -> str:
         "prior-free",
         "Prior-Free",
         "Prior-free",
+        "proper posterior",
+        ">93% pure planner",
+        "pure planner error",
     ]
     for phrase in banned:
         assert phrase not in readme, f"Retracted/overstated phrase still present in README.md: {phrase!r}"
@@ -469,6 +472,12 @@ def gate_9_readme_traceability() -> str:
         for col in ("bankgrid_voi_eig_srch12_ret", "bankgrid_dp_ret", "dp_free_corr_0search_ret", "exact_joint_corr_dp_ret"):
             pct_str = f"{float(r[col]) * 100.0:.2f}%"
             assert pct_str in readme, f"README.md missing or mismatched live B5.4 CSV number {pct_str} ({r['suite']}:{col})"
+    with (ROOT / "results" / "phase_b5_4_correlated" / "corr_confirm128_v2.csv").open(encoding="utf-8") as f:
+        v2_rows = list(csv.DictReader(f))
+    for r in v2_rows:
+        for col in ("dp_free_corr_0search_ret", "s3_winner_0search_ret", "exact_joint_corr_dp_ret"):
+            pct_str = f"{float(r[col]) * 100.0:.2f}%"
+            assert pct_str in readme, f"README.md missing or mismatched live confirm128_v2 CSV number {pct_str} ({r['suite']}:{col})"
     with (ROOT / "results" / "phase_b5_3_unknown" / "rep_8x8_cold_256.csv").open(encoding="utf-8") as f:
         rep_map = {(r["cohort"], r["method"]): r for r in csv.DictReader(f)}
     for k in (("classical", "exact_marg_wide_srch12"), ("all_8seeds", "hybrid_blind_marg_srch12"), ("classical", "exact_unknown_dp")):
@@ -500,6 +509,7 @@ def gate_10_dp_free_purity_and_cis() -> str:
         (ROOT / "src" / "train_planner.py", {"sample_continuation_batch", "run_policy_iteration_stage", "run_rloo_stage"}),
         (ROOT / "src" / "unknown_noise.py", {"train_unknown_belief", "train_dp_free_unknown_planner", "simulate_unknown_episodes"}),
         (ROOT / "src" / "corr_unknown.py", {"train_corr_belief", "train_dp_free_corr_planner", "simulate_corr_episodes"}),
+        (ROOT / "src" / "corr_stage2_3.py", {"train_dp_free_corr_planner_v2"}),
     ]
     for fpath, target_fns in dp_free_fns:
         tree = ast.parse(fpath.read_text(encoding="utf-8"))
@@ -513,6 +523,7 @@ def gate_10_dp_free_purity_and_cis() -> str:
                         )
 
     # 2. Runtime monkeypatch purity trap (catches indirect helpers and renamed imports!)
+    import src.corr_stage2_3 as cs_mod
     import src.corr_unknown as cu_mod
     import src.noisy_envs as ne_mod
     import src.train_noisy as tn_mod
@@ -532,6 +543,9 @@ def gate_10_dp_free_purity_and_cis() -> str:
         (cu_mod, "solve_exact_corr_dp"),
         (cu_mod, "exact_corr_posterior_batch"),
         (cu_mod, "exact_corr_step_posterior"),
+        (cs_mod, "solve_exact_corr_dp"),
+        (cs_mod, "exact_corr_posterior_batch"),
+        (cs_mod, "exact_corr_step_posterior"),
     ]
     saved = [(mod, attr, getattr(mod, attr)) for mod, attr in patches]
     try:
@@ -545,6 +559,7 @@ def gate_10_dp_free_purity_and_cis() -> str:
             un_mod.train_dp_free_unknown_planner(ub_small, seed=1, device=torch.device("cpu"), out_dir=td_p, pi_steps=1, rloo_steps=1)
             cb_small = cu_mod.CorrBankBeliefNet(d=64, ff=160, depth=1).eval().requires_grad_(False)
             cu_mod.train_dp_free_corr_planner(cb_small, seed=1, device=torch.device("cpu"), out_dir=td_p, pi_steps=1, rloo_steps=1)
+            cs_mod.train_dp_free_corr_planner_v2(cb_small, seed=1, device=torch.device("cpu"), continuation_mode="selfplay3", loss_mode="bce_plus_rank", total_pi_steps=3, rloo_steps=1, n_candidates=2)
     finally:
         for mod, attr, orig in saved:
             setattr(mod, attr, orig)
@@ -556,6 +571,9 @@ def gate_10_dp_free_purity_and_cis() -> str:
         (ROOT / "results" / "phase_b5_3_unknown" / "confirm_128.csv", ("ci95_hyb_marg_vs_exact_marg12_pp", "ci95_hyb_marg_vs_split_ent12_pp", "ci95_hyb_marg_vs_wide12_pp")),
         (ROOT / "results" / "phase_b5_4_correlated" / "corr_dev64.csv", ("ci95_neural0_vs_indep_pp", "ci95_neural0_vs_wide_pp", "ci95_crossed_neural0_vs_wide_pp", "ci95_neural0_vs_bankgrid0_pp", "ci95_neural0_vs_bankgrid12_pp", "ci95_crossed_neural0_vs_bankgrid12_pp", "ci95_seed_t_neural0_vs_bankgrid12_pp", "ci95_neural0_vs_bankgrid_dp_pp", "ci95_lb1_vs_bankgrid12_pp", "ci95_crossed_lb1_vs_bankgrid12_pp", "ci95_neural0_vs_oracle_srch_pp")),
         (ROOT / "results" / "phase_b5_4_correlated" / "corr_confirm128.csv", ("ci95_neural0_vs_indep_pp", "ci95_neural0_vs_wide_pp", "ci95_crossed_neural0_vs_wide_pp", "ci95_neural0_vs_bankgrid0_pp", "ci95_neural0_vs_bankgrid12_pp", "ci95_crossed_neural0_vs_bankgrid12_pp", "ci95_seed_t_neural0_vs_bankgrid12_pp", "ci95_neural0_vs_bankgrid_dp_pp", "ci95_lb1_vs_bankgrid12_pp", "ci95_crossed_lb1_vs_bankgrid12_pp", "ci95_neural0_vs_oracle_srch_pp")),
+        (ROOT / "results" / "phase_b5_4_correlated" / "corr_confirm128_v2.csv", ("ci95_crossed_s3_vs_nn0_pp", "ci95_seed_t_s3_vs_nn0_pp", "ci95_crossed_s3_vs_bankgrid12_pp", "ci95_seed_t_s3_vs_bankgrid12_pp")),
+        (ROOT / "results" / "phase_b5_4_belief4x" / "belief4x_lookahead_comparison.csv", ("ci95_crossed_lb3_4x_vs_1x_pp", "ci95_seed_t_lb3_4x_vs_1x_pp")),
+        (ROOT / "results" / "phase_b5_4_belief4x" / "belief4x_planners_dev64.csv", ("ci95_crossed_vs_nn0_1x_pp", "ci95_seed_t_vs_nn0_1x_pp")),
         (ROOT / "results" / "phase_b6_2_voc" / "voc_pareto.csv", ("ci95_vs_uniform_n1_pp", "ci95_vs_uniform_n2_pp", "ci95_vs_uniform_n3_pp")),
     ]
     n_cis = 0
@@ -646,14 +664,48 @@ def gate_11_stop_value_and_unknown_reliability() -> str:
     with p_b54_cr.open(encoding="utf-8") as f:
         b54_cr = list(csv.DictReader(f))
     assert len(b54_cr) == 5, f"Expected 5 seeds in corr_zero_obs_cross_row.csv, got {len(b54_cr)}"
+    _check_unique_keys(b54_cr, ("seed",), "corr_zero_obs_cross_row.csv")
     for r in b54_cr:
         assert r["budget_valid"] == "True" and int(r["budget_spent"]) == 3 and int(r["budget_remaining"]) == 2
         assert float(r["delta_one_row_max_abs"]) < 1e-6
         assert float(r["delta_probe_mean"]) > 0.05 and float(r["delta_pick_target_bank"]) > 0.50
+        assert abs((float(r["exact_trust_corrob"]) - float(r["exact_trust_contra"])) - float(r["delta_exact_mean"])) <= 0.00055
+        assert abs((float(r["probe_trust_corrob"]) - float(r["probe_trust_contra"])) - float(r["delta_probe_mean"])) <= 0.00055
+        assert abs((float(r["pick_target_bank_corrob"]) - float(r["pick_target_bank_contra"])) - float(r["delta_pick_target_bank"])) <= 0.00055
 
     p_dec = ROOT / "results" / "phase_b5_4_correlated" / "corr_dp_decomposition.csv"
     p_ref = ROOT / "results" / "phase_b5_4_correlated" / "corr_probe_refit_audit.csv"
     assert p_dec.exists() and p_ref.exists(), "Missing corr_dp_decomposition.csv or corr_probe_refit_audit.csv"
+    with p_dec.open(encoding="utf-8") as f:
+        dec_rows = list(csv.DictReader(f))
+    _check_unique_keys(dec_rows, ("seed",), "corr_dp_decomposition.csv")
+    assert {r["seed"] for r in dec_rows} == {"11", "22", "33", "44", "55"}
+    for dr in dec_rows:
+        assert abs((float(dr["exact_dp_ret"]) - float(dr["dp_act_nn_commit_ret"])) * 100.0 - float(dr["dp_traj_terminal_belief_gap_pp"])) <= 0.0051
+        assert abs((float(dr["nn_act_exact_commit_ret"]) - float(dr["nn0_ret"])) * 100.0 - float(dr["nn_traj_terminal_belief_gap_pp"])) <= 0.0051
+        assert abs((float(dr["exact_dp_ret"]) - float(dr["nn_act_exact_commit_ret"])) * 100.0 - float(dr["pure_planner_action_gap_pp"])) <= 0.0051
+    with p_ref.open(encoding="utf-8") as f:
+        ref_rows = list(csv.DictReader(f))
+    _check_unique_keys(ref_rows, ("seed", "probe_type", "probe_seed"), "corr_probe_refit_audit.csv")
+    assert len(ref_rows) == 6
+    for rr in ref_rows:
+        assert abs((float(rr["probe_trust_corrob"]) - float(rr["probe_trust_contra"])) - float(rr["delta_probe_mean"])) <= 0.00055
+
+    for req_name in (
+        "corr_telescoping_and_drift.csv",
+        "corr_target_ceilings.csv",
+        "corr_fitted_and_lb_baselines.csv",
+        "corr_stage2_dev64_ablations.csv",
+        "corr_stage3_dev64_2x2.csv",
+        "corr_confirm128_v2.csv",
+        "corr_counterfactual_boards.json",
+    ):
+        p_req = ROOT / "results" / "phase_b5_4_correlated" / req_name
+        assert p_req.exists() and p_req.stat().st_size > 0, f"Missing Stage 1-3 audit artifact: {p_req}"
+    with (ROOT / "results" / "phase_b5_4_correlated" / "corr_telescoping_and_drift.csv").open(encoding="utf-8") as f:
+        for tr in csv.DictReader(f):
+            s_parts = sum(float(tr[f"loss_dec{k}_pp"]) for k in range(1, 6)) + float(tr["loss_final_guess_pp"])
+            assert abs(s_parts - float(tr["total_gap_pp"])) <= 0.0055, f"Telescoping mismatch in Gate 11: {tr}"
 
     return (
         f"Active STOP verified (lam=0.12 DP cost {st12['exact_dp_cost']}, lam=0 ES {float(b5_by['8x8_hetero']['dp_free_early_stop_rate'])*100:.1f}%); "

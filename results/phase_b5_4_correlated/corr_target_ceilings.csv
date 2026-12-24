@@ -1,0 +1,3 @@
+split,n_boards,boards_sha256,heur_continuation_alone_s11_ret,exact_1step_voi_eig_ret,pi_round1_ceiling_ret,pi_round3_ceiling_ret,shaped_reward_dp_opt_ret,exact_dp_ban_step2_rep_ret,exact_dp_ret
+phase_b5_4_corr_dev64,64,5eabf96f58e5acff,0.34386,0.55875,0.59209,0.66439,0.66981,0.6527,0.6712
+phase_b5_4_corr_confirm128,128,66ac030cce053de9,0.34839,0.55863,0.59747,0.66513,0.66993,0.65292,0.67079

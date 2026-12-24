@@ -7,35 +7,35 @@
       "gate_id": "G1",
       "title": "Sampler & Regime Coverage Fuzzing",
       "passed": true,
-      "elapsed_sec": 0.093,
+      "elapsed_sec": 0.106,
       "details": "All 4 mixed_regimes modes observed at batch sizes n={1,2,3,4}; deterministic depths={0,1,2} verified."
     },
     {
       "gate_id": "G2",
       "title": "Holdout Disjointness & Leakage Guard",
       "passed": true,
-      "elapsed_sec": 6.423,
+      "elapsed_sec": 6.579,
       "details": "53/53 sealed 5x8 puzzles caught (0 residual), 0 Boolean cross-split collisions, clean manifest verified."
     },
     {
       "gate_id": "G3",
       "title": "Equal-Board Evaluation Denominator Parity",
       "passed": true,
-      "elapsed_sec": 3.359,
-      "details": "100% equal-board DP parity across all 6 B5 suites + full numerical/replay verification (27 digests, 358 means, 264 board CIs, 39 crossed CIs, 10 seed-t CIs, 76 classical replays, 16 neural ckpt replays)."
+      "elapsed_sec": 3.912,
+      "details": "100% equal-board DP parity across all 6 B5 suites + full numerical/replay verification (32 digests, 580 means, 264 board CIs, 49 crossed CIs, 20 seed-t CIs, 84 classical replays, 24 neural ckpt replays)."
     },
     {
       "gate_id": "G4",
       "title": "Strongest Classical Baselines Present",
       "passed": true,
-      "elapsed_sec": 0.003,
+      "elapsed_sec": 0.004,
       "details": "All strongest classical baselines (VOI+Search12, BnB-UB, B5.3 split-entropy/wide/one-row Bayes, B5.4 BankGrid 0-srch/S12/DP) present."
     },
     {
       "gate_id": "G5",
       "title": "Strict Node & Zero-Slack Wall-Clock Budgets",
       "passed": true,
-      "elapsed_sec": 0.087,
+      "elapsed_sec": 0.062,
       "details": "0 node overruns across deterministic 32x32 b=5, noisy 12x12, and committed b3_anytime.csv (0% wall-clock slack)."
     },
     {
@@ -49,35 +49,35 @@
       "gate_id": "G7",
       "title": "Architecture Equivariance & Memory Scaling",
       "passed": true,
-      "elapsed_sec": 0.006,
+      "elapsed_sec": 0.009,
       "details": "Exact row/col equivariance + STOP/value invariance (<1e-5) and Pairwise chunk equivalence (<1e-6) verified."
     },
     {
       "gate_id": "G8",
       "title": "RNG Decoupling & Checkpoint Determinism",
       "passed": true,
-      "elapsed_sec": 0.087,
-      "details": "Decoupled RSI RNG bit-identical; temp round-trip bit-exact; 51/51 hashed .pt verified locally (6 B4/B5 reloaded)."
+      "elapsed_sec": 0.094,
+      "details": "Decoupled RSI RNG bit-identical; temp round-trip bit-exact; 61/61 hashed .pt verified locally (6 B4/B5 reloaded)."
     },
     {
       "gate_id": "G9",
       "title": "README-to-Artifact Traceability & Overclaim Guard",
       "passed": true,
-      "elapsed_sec": 0.001,
-      "details": "All 29 README artifact links exist & non-empty; live B5.3/B5.4 README-to-CSV numbers match; 0 retracted overclaims."
+      "elapsed_sec": 0.002,
+      "details": "All 34 README artifact links exist & non-empty; live B5.3/B5.4 README-to-CSV numbers match; 0 retracted overclaims."
     },
     {
       "gate_id": "G10",
       "title": "Static DP-Free Purity & Paired Bootstrap CIs",
       "passed": true,
-      "elapsed_sec": 0.784,
-      "details": "Static AST + runtime monkeypatch purity traps passed; 266 numeric 95% CIs strictly validated."
+      "elapsed_sec": 1.002,
+      "details": "Static AST + runtime monkeypatch purity traps passed; 356 numeric 95% CIs strictly validated."
     },
     {
       "gate_id": "G11",
       "title": "Active STOP, Value-Head & Unknown-Eps Invariants",
       "passed": true,
-      "elapsed_sec": 0.001,
+      "elapsed_sec": 0.004,
       "details": "Active STOP verified (lam=0.12 DP cost 2.16, lam=0 ES 0.0%); value_head, B5.3 8-seed dual audit & B5.4 5-seed zero-obs/DP-decomp/probe-refit audits OK."
     },
     {
