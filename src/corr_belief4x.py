@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import statistics
@@ -489,9 +490,111 @@ def run_planners_on_4x() -> None:
     print(f"Saved {p_csv} in {time.perf_counter()-t0:.1f}s!", flush=True)
 
 
+def _sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _worker_save_gen0(args: tuple) -> tuple[int, str, int, str, float, dict]:
+    seed, suites_dev = args
+    torch.set_num_threads(1)
+    device = torch.device("cpu")
+    bpath = OUT_4X / "checkpoints" / f"corr_belief-seed{seed}.pt"
+    bnet4, _ = _load_belief(OUT_4X / "checkpoints", seed)
+    t0 = time.perf_counter()
+    pre_p, post_p, tel, opt_pi_sd, opt_rl_sd = train_dp_free_corr_planner_v2(
+        bnet4,
+        seed,
+        device,
+        continuation_mode="heur1",
+        loss_mode="bce_plus_rank",
+        total_pi_steps=320,
+        rloo_steps=180,
+        n_candidates=2,
+        k_mc=4,
+        return_optimizers=True,
+    )
+    ev = eval_planner_on_split(bnet4, post_p, suites_dev, device)
+    ck_path = OUT_4X / "checkpoints" / f"corr_planner_4x_gen0-seed{seed}.pt"
+    payload = {
+        "seed": seed,
+        "role": "stage1_exit_gen0_frozen_start",
+        "arm": "4x_dpfree_320x2_heur1",
+        "belief_checkpoint": str(bpath.relative_to(ROOT)),
+        "belief_sha256": _sha256_file(bpath),
+        "config": {
+            "continuation_mode": "heur1",
+            "loss_mode": "bce_plus_rank",
+            "total_pi_steps": 320,
+            "rloo_steps": 180,
+            "n_candidates": 2,
+            "k_mc": 4,
+            "torch_num_threads": 1,
+            "pytorch_version": str(torch.__version__),
+        },
+        "params": sum(p.numel() for p in post_p.parameters()),
+        "telemetry": tel,
+        "model": {k: v.detach().cpu() for k, v in post_p.state_dict().items()},
+        "pre_rloo_model": {k: v.detach().cpu() for k, v in pre_p.state_dict().items()},
+        "optimizer_pi": opt_pi_sd,
+        "optimizer_rloo": opt_rl_sd,
+    }
+    torch.save(payload, ck_path)
+    return (
+        seed,
+        str(ck_path.relative_to(ROOT)),
+        ck_path.stat().st_size,
+        _sha256_file(ck_path),
+        round(time.perf_counter() - t0, 2),
+        ev,
+    )
+
+
+def run_save_gen0() -> None:
+    """Reproduce, freeze, save (with optimizer state), verify, and hash exact 4x Gen 0 planner pairs."""
+    t0 = time.perf_counter()
+    manifest = json.loads((ROOT / "results" / "split_manifest.json").read_text(encoding="utf-8"))
+    suites_dev = manifest["splits"]["phase_b5_4_corr_dev64"]["suites"]
+    archived = json.loads((OUT_4X / "belief4x_planners_dev64_boards.json").read_text(encoding="utf-8"))[
+        "4x_dpfree_320x2_heur1"
+    ]
+
+    results: dict[int, dict] = {}
+    new_hashes: dict[str, dict] = {}
+    with ProcessPoolExecutor(max_workers=5) as ex:
+        for seed, rel_p, nbytes, h_hex, dt, ev in ex.map(_worker_save_gen0, [(s, suites_dev) for s in SEEDS]):
+            results[seed] = ev
+            new_hashes[rel_p] = {"bytes": nbytes, "sha256": h_hex}
+            print(
+                f"Saved {rel_p} ({nbytes} B, sha256={h_hex[:16]}..., {dt}s) | cold={ev['8x8_bank2_cold_b5']['mean']*100:.4f}%",
+                flush=True,
+            )
+
+    max_board_diff = 0.0
+    for sname in suites_dev:
+        for s in SEEDS:
+            got = results[s][sname]["scores"]
+            exp = archived[sname]["per_seed"][str(s)]
+            for a, b in zip(got, exp):
+                max_board_diff = max(max_board_diff, abs(a - b))
+    cold_mean = statistics.mean(results[s]["8x8_bank2_cold_b5"]["mean"] for s in SEEDS) * 100.0
+    print(
+        f"GEN0 VERIFIED: cold_mean={cold_mean:.6f}% | max_board_diff_vs_archived={max_board_diff:.2e} ({time.perf_counter()-t0:.1f}s)",
+        flush=True,
+    )
+    assert max_board_diff < 1e-5, f"Gen 0 reproduction mismatch: {max_board_diff}"
+
+    hp = ROOT / "results" / "checkpoint_hashes.json"
+    hdata = json.loads(hp.read_text(encoding="utf-8"))
+    for rel_p, entry in new_hashes.items():
+        hdata["checkpoints"][rel_p] = entry
+    hdata["total_checkpoints"] = len(hdata["checkpoints"])
+    hp.write_text(json.dumps(hdata, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"Updated {hp} -> total_checkpoints={hdata['total_checkpoints']}", flush=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--step", choices=["train", "eval", "planners", "all"], required=True)
+    ap.add_argument("--step", choices=["train", "eval", "planners", "gen0", "all"], required=True)
     args = ap.parse_args()
     if args.step in ("train", "all"):
         run_train_4x()
@@ -499,6 +602,8 @@ def main() -> int:
         run_eval_4x()
     if args.step in ("planners", "all"):
         run_planners_on_4x()
+    if args.step in ("gen0", "all"):
+        run_save_gen0()
     return 0
 
 

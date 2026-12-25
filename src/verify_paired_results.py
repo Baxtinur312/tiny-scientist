@@ -200,7 +200,12 @@ def verify_manifest_disjointness(manifest: dict, stats: dict[str, int]) -> None:
     # Disjointness across distinct unknown-noise & correlated-bank splits
     for group_list in (
         ["phase_b5_3_unknown_dev64", "phase_b5_3_unknown_confirm128", "phase_b5_3_prereg_8x8_cold_rep256"],
-        ["phase_b5_4_corr_dev64", "phase_b5_4_corr_confirm128"],
+        [
+            "phase_b5_4_corr_dev64",
+            "phase_b5_4_corr_confirm128",
+            "phase_b5_4_corr_confirm128_v2",
+            "phase_b5_4_corr_confirm128_v3",
+        ],
     ):
         for i in range(len(group_list)):
             for j in range(i + 1, len(group_list)):
@@ -860,6 +865,23 @@ def verify_live_replay_spot_checks(root: Path, manifest: dict, stats: dict[str, 
         _require(abs(v_dp2 - rec2["exact_joint_corr_dp"][i]) < 1e-6, f"Live replay mismatch confirm128_v2 DP[{i}]")
         stats["classical_replays"] += 2
 
+    # 5. Stage 1 ExIt confirm128_v3 classical replay (ALWAYS runs, even in CI!)
+    v3_sp = manifest["splits"]["phase_b5_4_corr_confirm128_v3"]
+    v3_raw = json.loads((root / v3_sp["raw_json"]).read_text(encoding="utf-8"))
+    cfg3 = v3_sp["suites"]["8x8_bank2_cal1_b4"]
+    rec3 = v3_raw["8x8_bank2_cal1_b4"]
+    mc3, cc3, bkc3, _, _, cec3, cnc3 = sample_corr_bank_boards(
+        int(cfg3["n_boards"]), 8, 8, torch.Generator().manual_seed(int(cfg3["seed"])),
+        cost_regime=cfg3["cost_regime"], n_banks=int(cfg3["n_banks"]),
+        k_cal_single=int(cfg3["k_cal_single"]), cost_coupled=bool(cfg3["cost_coupled"]),
+    )
+    for i in range(k_slice):
+        v_bg3 = evaluate_bankgrid_on_corr(mc3[i], cc3[i], bkc3[i], cec3[i], cnc3[i], int(cfg3["budget"]), "s12", 2, 12, 3)["expected_return"]
+        v_dp3 = solve_exact_corr_dp(mc3[i], cc3[i], bkc3[i], cec3[i], cnc3[i], int(cfg3["budget"]), 2)[0]
+        _require(abs(v_bg3 - rec3["bankgrid_voi_eig_srch12"][i]) < 1e-6, f"Live replay mismatch confirm128_v3 BG+S12[{i}]")
+        _require(abs(v_dp3 - rec3["exact_joint_corr_dp"][i]) < 1e-6, f"Live replay mismatch confirm128_v3 DP[{i}]")
+        stats["classical_replays"] += 2
+
     # Part B: Hashed checkpoint integrity + neural replay when local `.pt` exist on disk
     hash_p = root / "results" / "checkpoint_hashes.json"
     _require(hash_p.exists(), f"Missing checkpoint hash manifest: {hash_p}")
@@ -942,6 +964,125 @@ def verify_live_replay_spot_checks(root: Path, manifest: dict, stats: dict[str, 
                 _require(abs(v_lb4 - b4x_rec[i]) < 1e-5, f"Neural replay mismatch belief4x LB1 s11[{i}]")
                 stats["neural_ckpt_replays"] += 1
 
+            # Replay Stage 1 ExIt Gen0 & winning incumbent on confirm128_v3 cold[0:4] from hashed weights
+            g0_p = root / "results" / "phase_b5_4_belief4x" / "checkpoints" / "corr_planner_4x_gen0-seed11.pt"
+            w_arm = str(v3_sp.get("winner_arm", "E1_aux_rank_subablation"))
+            ex_p = root / "results" / "phase_b5_4_exit" / "checkpoints" / w_arm / f"{w_arm}_incumbent_final-seed11.pt"
+            if g0_p.exists() and ex_p.exists():
+                pl_g0 = CorrBankPlanner(d_cell=64, d_plan=64, ff=128, n_blocks=2).eval()
+                pl_g0.load_state_dict(torch.load(g0_p, map_location="cpu", weights_only=True)["model"])
+                pl_ex = CorrBankPlanner(d_cell=64, d_plan=64, ff=128, n_blocks=2).eval()
+                pl_ex.load_state_dict(torch.load(ex_p, map_location="cpu", weights_only=True)["model"])
+                cfg3c = v3_sp["suites"]["8x8_bank2_cold_b5"]
+                rec3c = v3_raw["8x8_bank2_cold_b5"]
+                mc3c, cc3c, bkc3c, _, _, cec3c, cnc3c = sample_corr_bank_boards(
+                    int(cfg3c["n_boards"]), 8, 8, torch.Generator().manual_seed(int(cfg3c["seed"])),
+                    cost_regime=cfg3c["cost_regime"], n_banks=2, k_cal_single=0, cost_coupled=False,
+                )
+                for i in range(k_slice):
+                    vg0 = evaluate_corr_neural_exact_tree(bn4x, pl_g0, mc3c[i], cc3c[i], bkc3c[i], cec3c[i], cnc3c[i], 5, 2, torch.device("cpu"))["expected_return"]
+                    vex = evaluate_corr_neural_exact_tree(bn4x, pl_ex, mc3c[i], cc3c[i], bkc3c[i], cec3c[i], cnc3c[i], 5, 2, torch.device("cpu"))["expected_return"]
+                    _require(abs(vg0 - rec3c["per_seed"]["gen0_0search"]["11"][i]) < 1e-5, f"Neural replay mismatch confirm128_v3 Gen0 s11[{i}]")
+                    _require(abs(vex - rec3c["per_seed"]["exit_final_0search"]["11"][i]) < 1e-5, f"Neural replay mismatch confirm128_v3 ExIt s11[{i}]")
+                    stats["neural_ckpt_replays"] += 2
+
+
+def verify_b5_4_exit_and_rsi_v2(root: Path, manifest: dict, stats: dict[str, int]) -> None:
+    """Verify Stage 1 ExIt (dev64 ablations + locked confirm128_v3 + Delta_70 CIs) and Track R0 RSI V2 pilot."""
+    from src.corr_unknown import _corr_boards_digest, sample_corr_bank_boards
+    from src.rsi_v2 import run_toy_rsi_controls
+
+    # 1. Stage 1 ExIt dev64 ablations
+    dev_csv = root / "results" / "phase_b5_4_exit" / "exit_dev64_ablations.csv"
+    dev_json = root / "results" / "phase_b5_4_exit" / "exit_dev64_boards.json"
+    _require(dev_csv.exists() and dev_json.exists(), "Missing Stage 1 ExIt dev64 artifacts")
+    dev_rows = _read_csv(dev_csv)
+    dev_raw = json.loads(dev_json.read_text(encoding="utf-8"))
+    gen0_dev = json.loads((root / "results" / "phase_b5_4_belief4x" / "belief4x_planners_dev64_boards.json").read_text(encoding="utf-8"))["4x_dpfree_320x2_heur1"]
+    lb3_dev = json.loads((root / "results" / "phase_b5_4_belief4x" / "belief4x_lookahead_boards.json").read_text(encoding="utf-8"))["phase_b5_4_corr_dev64"]["8x8_bank2_cold_b5"]["per_seed"]["lb3_4x"]
+    seeds = [11, 22, 33, 44, 55]
+    for r in dev_rows:
+        arm, sname, nb = r["arm"], r["suite"], int(r["n_boards"])
+        ps = [dev_raw[arm]["incumbent_final"][sname]["per_seed"][str(s)] for s in seeds]
+        g0_ps = [gen0_dev[sname]["per_seed"][str(s)] for s in seeds]
+        flat = [statistics.mean(ps[si][i] for si in range(5)) for i in range(nb)]
+        _check_series(flat, nb, r["ret"], f"exit_dev64:{arm}:{sname}", stats)
+        diff_ps = [[ps[si][i] - g0_ps[si][i] for i in range(nb)] for si in range(5)]
+        _check_crossed_ci_pp(diff_ps, [0.0] * nb, r["ci95_crossed_vs_gen0_pp"], f"exit_dev64:{arm}:{sname}:cr", stats)
+        _check_seed_t_ci_pp(diff_ps, [0.0] * nb, r["ci95_seed_t_vs_gen0_pp"], f"exit_dev64:{arm}:{sname}:st", stats)
+        if sname == "8x8_bank2_cold_b5":
+            t_ps = [lb3_dev[str(s)] for s in seeds]
+            d70_ps = [[ps[si][i] - 0.30 * g0_ps[si][i] - 0.70 * t_ps[si][i] for i in range(nb)] for si in range(5)]
+            _check_seed_t_ci_pp(d70_ps, [0.0] * nb, r["ci95_seed_t_delta70_pp"], f"exit_dev64:{arm}:d70", stats)
+
+    # 2. Locked confirm128_v3 (all 5 suites, digests, Gen0..3, Final, Teacher T, Delta_70 CIs!)
+    v3_sp = manifest["splits"]["phase_b5_4_corr_confirm128_v3"]
+    _require(v3_sp.get("status") == "prereg_locked_confirm_v3_evaluated", f"confirm128_v3 unexpected status: {v3_sp.get('status')}")
+    _require(len(v3_sp.get("eval_access_log", [])) == 1, "confirm128_v3 must have exactly 1 access log entry")
+    v3_rows = _read_csv(root / v3_sp["csv"])
+    v3_raw = json.loads((root / v3_sp["raw_json"]).read_text(encoding="utf-8"))
+    _require(len(v3_rows) == 5, f"Expected 5 confirm128_v3 rows, got {len(v3_rows)}")
+    for r in v3_rows:
+        sname = r["suite"]
+        cfg = v3_sp["suites"][sname]
+        rec = v3_raw[sname]
+        nb = int(cfg["n_boards"])
+        m, c, bk, _, _, ce, cn = sample_corr_bank_boards(
+            nb, int(cfg["size"]), int(cfg["size"]), torch.Generator().manual_seed(int(cfg["seed"])),
+            cfg["cost_regime"], int(cfg["n_banks"]), int(cfg["k_cal_single"]), bool(cfg["cost_coupled"]),
+        )
+        dig = _corr_boards_digest(m, c, bk, ce, cn)
+        _require(dig == cfg["boards_sha256"] == r["boards_sha256"] == rec["boards_sha256"], f"confirm128_v3:{sname} digest mismatch")
+        stats["digests"] += 1
+
+        for key in ("gen0_0search", "exit_gen1_0search", "exit_gen2_0search", "exit_gen3_0search", "exit_final_0search"):
+            _check_series(rec[key], nb, r[f"{key}_ret"], f"confirm128_v3:{sname}:{key}", stats)
+            _check_per_seed_consistency(rec["per_seed"][key], rec[key], seeds, f"confirm128_v3:{sname}:{key}", stats)
+        _check_series(rec["bankgrid_voi_eig_srch12"], nb, r["bankgrid_voi_eig_srch12_ret"], f"confirm128_v3:{sname}:bg12", stats)
+
+        pf_ps = [rec["per_seed"]["exit_final_0search"][str(s)] for s in seeds]
+        g0_ps = [rec["per_seed"]["gen0_0search"][str(s)] for s in seeds]
+        diff_g0 = [[pf_ps[si][i] - g0_ps[si][i] for i in range(nb)] for si in range(5)]
+        _check_crossed_ci_pp(diff_g0, [0.0] * nb, r["ci95_crossed_exit_vs_gen0_pp"], f"confirm128_v3:{sname}:vs_g0_cr", stats)
+        _check_seed_t_ci_pp(diff_g0, [0.0] * nb, r["ci95_seed_t_exit_vs_gen0_pp"], f"confirm128_v3:{sname}:vs_g0_st", stats)
+        _check_crossed_ci_pp(pf_ps, rec["bankgrid_voi_eig_srch12"], r["ci95_crossed_exit_vs_bg12_pp"], f"confirm128_v3:{sname}:vs_bg12_cr", stats)
+        _check_seed_t_ci_pp(pf_ps, rec["bankgrid_voi_eig_srch12"], r["ci95_seed_t_exit_vs_bg12_pp"], f"confirm128_v3:{sname}:vs_bg12_st", stats)
+
+        if r["fitted_joint_0search_ret"]:
+            _check_series(rec["fitted_joint_0search"], nb, r["fitted_joint_0search_ret"], f"confirm128_v3:{sname}:fj0", stats)
+            fj_ps = [rec["per_seed"]["fitted_joint_0search"][str(s)] for s in seeds]
+            diff_fj = [[pf_ps[si][i] - fj_ps[si][i] for i in range(nb)] for si in range(5)]
+            _check_seed_t_ci_pp(diff_fj, [0.0] * nb, r["ci95_seed_t_exit_vs_fitted_joint_pp"], f"confirm128_v3:{sname}:vs_fj0", stats)
+
+        if r["teacher_lb3_ret"]:
+            _check_series(rec["teacher_lb3"], nb, r["teacher_lb3_ret"], f"confirm128_v3:{sname}:teacher", stats)
+            t_ps = [rec["per_seed"]["teacher_lb3"][str(s)] for s in seeds]
+            d70_ps = [[pf_ps[si][i] - 0.30 * g0_ps[si][i] - 0.70 * t_ps[si][i] for i in range(nb)] for si in range(5)]
+            d70_m = statistics.mean(statistics.mean(a) for a in d70_ps) * 100.0
+            _require(abs(d70_m - float(r["delta70_pp"])) <= 0.0055, f"confirm128_v3:{sname} delta70 mismatch: {d70_m} vs {r['delta70_pp']}")
+            _check_crossed_ci_pp(d70_ps, [0.0] * nb, r["ci95_crossed_delta70_pp"], f"confirm128_v3:{sname}:d70_cr", stats)
+            _check_seed_t_ci_pp(d70_ps, [0.0] * nb, r["ci95_seed_t_delta70_pp"], f"confirm128_v3:{sname}:d70_st", stats)
+
+        if r["exact_joint_corr_dp_ret"]:
+            _check_series(rec["exact_joint_corr_dp"], nb, r["exact_joint_corr_dp_ret"], f"confirm128_v3:{sname}:dp", stats)
+
+    # 3. Track R0 Bounded RSI V2 Pilot integrity & toy controls
+    p_rsi = root / "results" / "phase_rsi_v2_pilot" / "rsi_v2_pilot_summary.json"
+    p_rsi_v1 = root / "results" / "phase_rsi_v2_pilot" / "rsi_v2_pilot_v1_inactive_diag.json"
+    _require(p_rsi.exists() and p_rsi_v1.exists(), "Missing Track R0 RSI V2 pilot or retained v1 diagnostic JSON")
+    rsi = json.loads(p_rsi.read_text(encoding="utf-8"))
+    toys = run_toy_rsi_controls()
+    _require(rsi["toy_controls"]["null_ordinary_improvement"]["delta_rsi_pp"] == toys["null_ordinary_improvement"]["delta_rsi_pp"] == 0.0, "Toy null control mismatch")
+    _require(rsi["toy_controls"]["positive_recursive_improvement"]["delta_rsi_pp"] == toys["positive_recursive_improvement"]["delta_rsi_pp"] == 6.25, "Toy positive control mismatch")
+    _require(rsi["mode_r_shared_power"]["power_estimate_valid"] is True and rsi["behavioral_diagnostics"]["shared_mean_context_tv"] >= 0.05, "Pilot v2 Shared intervention inactive")
+    _require(rsi["mode_r_dedicated_power"]["power_estimate_valid"] is True and rsi["behavioral_diagnostics"]["dedicated_mean_context_tv"] >= 0.05, "Pilot v2 Dedicated intervention inactive")
+    # Recompute exact lineage means for primary Delta_RSI
+    sh_diffs = [(lin["mode_r_shared"]["f_child_by_c1"] - lin["mode_r_shared"]["f_child_by_c0"]) * 100.0 for lin in rsi["lineages"]]
+    dd_diffs = [(lin["mode_r_dedicated"]["f_child_by_c1"] - lin["mode_r_dedicated"]["f_child_by_c0"]) * 100.0 for lin in rsi["lineages"]]
+    _require(abs(statistics.mean(sh_diffs) - rsi["mode_r_shared_contrasts"]["delta_rsi_same_target"]["mean_pp"]) <= 0.001, "RSI v2 Shared Delta_RSI arithmetic mismatch")
+    _require(abs(statistics.mean(dd_diffs) - rsi["mode_r_dedicated_contrasts"]["delta_rsi_same_target"]["mean_pp"]) <= 0.001, "RSI v2 Dedicated Delta_RSI arithmetic mismatch")
+    stats["means"] += 2
+
 
 def verify_all(root: Path = ROOT) -> dict[str, int]:
     """Run all independent numerical, CI, per-seed, DP-bound, manifest digest, and live replay checks."""
@@ -966,6 +1107,7 @@ def verify_all(root: Path = ROOT) -> dict[str, int]:
     verify_b5_3_splits(root, manifest, stats)
     verify_b5_3_prereg_rep256(root, manifest, stats)
     verify_b5_4_correlated(root, manifest, stats)
+    verify_b5_4_exit_and_rsi_v2(root, manifest, stats)
     verify_b6_2_voc(root, manifest, stats)
     verify_live_replay_spot_checks(root, manifest, stats)
     return stats

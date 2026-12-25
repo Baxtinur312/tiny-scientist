@@ -697,7 +697,8 @@ def train_dp_free_corr_planner_v2(
     rloo_steps: int = 180,
     n_candidates: int = 4,
     k_mc: int = 1,
-) -> tuple[CorrBankPlanner, CorrBankPlanner, dict[str, float]]:
+    return_optimizers: bool = False,
+):
     """100% DP-free, exact-Bayes-free, zero-input-eps planner training for Stage 3 controlled 2x2.
 
     Returns `(pre_rloo_planner, post_rloo_planner, telemetry)` with identical initialization,
@@ -875,6 +876,7 @@ def train_dp_free_corr_planner_v2(
     pre_rloo = copy.deepcopy(planner).eval()
 
     # Optional Stage-2 RLOO (evaluate BOTH pre_rloo and post_rloo!)
+    opt_rl = None
     if rloo_steps > 0:
         ref_planner = copy.deepcopy(planner).eval().requires_grad_(False)
         opt_rl = torch.optim.AdamW(planner.parameters(), lr=0.00025, weight_decay=0.01)
@@ -907,6 +909,8 @@ def train_dp_free_corr_planner_v2(
         "cold_s2_states": float(cold_s2_total),
         "cold_s2_repeat_in_cand_rate": round(cold_s2_rep_in_cand / max(cold_s2_total, 1), 4),
     }
+    if return_optimizers:
+        return pre_rloo, post_rloo, telemetry, opt.state_dict(), (opt_rl.state_dict() if opt_rl is not None else None)
     return pre_rloo, post_rloo, telemetry
 
 

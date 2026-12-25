@@ -487,6 +487,88 @@
           "boards_sha256": "8dbc78a900658e44"
         }
       }
+    },
+    "phase_b5_4_corr_confirm128_v3": {
+      "csv": "results/phase_b5_4_exit/exit_confirm128_v3.csv",
+      "raw_json": "results/phase_b5_4_exit/exit_confirm128_v3_boards.json",
+      "generator": "sample_corr_bank_boards",
+      "generator_version": "b5.4-v1",
+      "status": "prereg_locked_confirm_v3_evaluated",
+      "prereg_doc_sha256": "4f7156666a837a12",
+      "eval_access_log": [
+        {
+          "timestamp_utc": "2026-12-24T14:16:52.654928+00:00",
+          "winner_arm": "E1_aux_rank_subablation",
+          "elapsed_sec": 797.29,
+          "cold_delta70_pp": 1.467,
+          "cold_exit_ret": 0.64889
+        }
+      ],
+      "seeds_trained": [
+        11,
+        22,
+        33,
+        44,
+        55
+      ],
+      "suites": {
+        "8x8_bank2_cold_b5": {
+          "size": 8,
+          "n_banks": 2,
+          "budget": 5,
+          "cost_regime": "uniform",
+          "k_cal_single": 0,
+          "cost_coupled": false,
+          "n_boards": 128,
+          "seed": 8300001,
+          "boards_sha256": "6066b1c4e9e70003"
+        },
+        "8x8_bank2_cal1_b4": {
+          "size": 8,
+          "n_banks": 2,
+          "budget": 4,
+          "cost_regime": "mixed",
+          "k_cal_single": 2,
+          "cost_coupled": false,
+          "n_boards": 128,
+          "seed": 8300002,
+          "boards_sha256": "20ef54ab9cf0b24a"
+        },
+        "8x8_cost_coupled_cal1_b4": {
+          "size": 8,
+          "n_banks": 2,
+          "budget": 4,
+          "cost_regime": "mixed",
+          "k_cal_single": 2,
+          "cost_coupled": true,
+          "n_boards": 128,
+          "seed": 8300003,
+          "boards_sha256": "20a1b6a2d588432a"
+        },
+        "12x12_zs_bank2_cal1_b4": {
+          "size": 12,
+          "n_banks": 2,
+          "budget": 4,
+          "cost_regime": "mixed",
+          "k_cal_single": 2,
+          "cost_coupled": false,
+          "n_boards": 128,
+          "seed": 8300004,
+          "boards_sha256": "7ca532337236e4f4"
+        },
+        "9x9_zs_bank3_cal1_b4": {
+          "size": 9,
+          "n_banks": 3,
+          "budget": 4,
+          "cost_regime": "uniform",
+          "k_cal_single": 2,
+          "cost_coupled": false,
+          "n_boards": 128,
+          "seed": 8300005,
+          "boards_sha256": "68a1b6267965e667"
+        }
+      },
+      "winner_arm": "E1_aux_rank_subablation"
     }
   },
   "external_reviewed_do_not_reuse": {

@@ -510,6 +510,9 @@ def gate_10_dp_free_purity_and_cis() -> str:
         (ROOT / "src" / "unknown_noise.py", {"train_unknown_belief", "train_dp_free_unknown_planner", "simulate_unknown_episodes"}),
         (ROOT / "src" / "corr_unknown.py", {"train_corr_belief", "train_dp_free_corr_planner", "simulate_corr_episodes"}),
         (ROOT / "src" / "corr_stage2_3.py", {"train_dp_free_corr_planner_v2"}),
+        (ROOT / "src" / "corr_exit_search.py", {"search_corr_learned_belief_targets"}),
+        (ROOT / "src" / "corr_exit.py", {"collect_exit_search_dataset", "distill_planner_from_search_buffer", "refresh_belief_outcome_only", "continue_ordinary_dp_free_gen"}),
+        (ROOT / "src" / "rsi_v2.py", {"build_stratum_dataset", "teach_student_episode", "meta_train_child_controller", "meta_train_dedicated_parent"}),
     ]
     for fpath, target_fns in dp_free_fns:
         tree = ast.parse(fpath.read_text(encoding="utf-8"))
@@ -523,9 +526,12 @@ def gate_10_dp_free_purity_and_cis() -> str:
                         )
 
     # 2. Runtime monkeypatch purity trap (catches indirect helpers and renamed imports!)
+    import src.corr_exit as ce_mod
+    import src.corr_exit_search as ces_mod
     import src.corr_stage2_3 as cs_mod
     import src.corr_unknown as cu_mod
     import src.noisy_envs as ne_mod
+    import src.rsi_v2 as rsi2_mod
     import src.train_noisy as tn_mod
     import src.unknown_noise as un_mod
 
@@ -546,6 +552,8 @@ def gate_10_dp_free_purity_and_cis() -> str:
         (cs_mod, "solve_exact_corr_dp"),
         (cs_mod, "exact_corr_posterior_batch"),
         (cs_mod, "exact_corr_step_posterior"),
+        (ce_mod, "solve_exact_corr_dp"),
+        (ce_mod, "exact_corr_step_posterior"),
     ]
     saved = [(mod, attr, getattr(mod, attr)) for mod, attr in patches]
     try:
@@ -560,6 +568,11 @@ def gate_10_dp_free_purity_and_cis() -> str:
             cb_small = cu_mod.CorrBankBeliefNet(d=64, ff=160, depth=1).eval().requires_grad_(False)
             cu_mod.train_dp_free_corr_planner(cb_small, seed=1, device=torch.device("cpu"), out_dir=td_p, pi_steps=1, rloo_steps=1)
             cs_mod.train_dp_free_corr_planner_v2(cb_small, seed=1, device=torch.device("cpu"), continuation_mode="selfplay3", loss_mode="bce_plus_rank", total_pi_steps=3, rloo_steps=1, n_candidates=2)
+            # Stage 1 ExIt search + refresh + Track R0 RSI V2 runtime oracle traps!
+            m_t, c_t, bk_t, _, _, ce_t, cn_t = cu_mod.sample_corr_bank_boards(1, 8, 8, torch.Generator().manual_seed(7), "uniform", 2, 0, False)
+            ces_mod.search_corr_learned_belief_targets(cb_small, m_t[0], c_t[0], bk_t[0], ce_t[0], cn_t[0], (0,) * 8, (0,) * 8, 2, lookahead_depth=2)
+            ce_mod.refresh_belief_outcome_only(cb_small, None, seed=1, gen_idx=1, steps=1, on_policy_frac=0.0)
+            rsi2_mod.build_stratum_dataset(cb_small, 0, 2, torch.Generator().manual_seed(9), torch.device("cpu"))
     finally:
         for mod, attr, orig in saved:
             setattr(mod, attr, orig)
@@ -574,6 +587,8 @@ def gate_10_dp_free_purity_and_cis() -> str:
         (ROOT / "results" / "phase_b5_4_correlated" / "corr_confirm128_v2.csv", ("ci95_crossed_s3_vs_nn0_pp", "ci95_seed_t_s3_vs_nn0_pp", "ci95_crossed_s3_vs_bankgrid12_pp", "ci95_seed_t_s3_vs_bankgrid12_pp")),
         (ROOT / "results" / "phase_b5_4_belief4x" / "belief4x_lookahead_comparison.csv", ("ci95_crossed_lb3_4x_vs_1x_pp", "ci95_seed_t_lb3_4x_vs_1x_pp")),
         (ROOT / "results" / "phase_b5_4_belief4x" / "belief4x_planners_dev64.csv", ("ci95_crossed_vs_nn0_1x_pp", "ci95_seed_t_vs_nn0_1x_pp")),
+        (ROOT / "results" / "phase_b5_4_exit" / "exit_dev64_ablations.csv", ("ci95_crossed_vs_gen0_pp", "ci95_seed_t_vs_gen0_pp")),
+        (ROOT / "results" / "phase_b5_4_exit" / "exit_confirm128_v3.csv", ("ci95_crossed_exit_vs_gen0_pp", "ci95_seed_t_exit_vs_gen0_pp", "ci95_crossed_exit_vs_bg12_pp", "ci95_seed_t_exit_vs_bg12_pp")),
         (ROOT / "results" / "phase_b6_2_voc" / "voc_pareto.csv", ("ci95_vs_uniform_n1_pp", "ci95_vs_uniform_n2_pp", "ci95_vs_uniform_n3_pp")),
     ]
     n_cis = 0
@@ -707,9 +722,33 @@ def gate_11_stop_value_and_unknown_reliability() -> str:
             s_parts = sum(float(tr[f"loss_dec{k}_pp"]) for k in range(1, 6)) + float(tr["loss_final_guess_pp"])
             assert abs(s_parts - float(tr["total_gap_pp"])) <= 0.0055, f"Telescoping mismatch in Gate 11: {tr}"
 
+    # 6. Verify Stage 0 determinism audit, Stage 1 ExIt artifacts & Track R0 Bounded RSI V2 controls!
+    p_det = ROOT / "results" / "phase_b5_4_belief4x" / "seed11_determinism_audit.json"
+    assert p_det.exists(), "Missing Stage 0 seed11_determinism_audit.json"
+    det = json.loads(p_det.read_text(encoding="utf-8"))
+    assert det["run_a_vs_run_b_same_backend_t1"]["bit_identical"] is True
+    assert det["run_t4_vs_shipped_1x"]["bit_identical"] is True
+
+    for req_ex in (
+        "exit_dev64_search_diagnostics.json",
+        "exit_dev64_ablations.csv",
+        "exit_dev64_ledger.json",
+        "exit_confirm128_v3.csv",
+        "exit_confirm128_v3_boards.json",
+    ):
+        p_ex = ROOT / "results" / "phase_b5_4_exit" / req_ex
+        assert p_ex.exists() and p_ex.stat().st_size > 0, f"Missing Stage 1 ExIt artifact: {p_ex}"
+
+    from src.rsi_v2 import RoundRobinBankSampler, run_toy_rsi_controls
+    toys = run_toy_rsi_controls()
+    assert toys["null_ordinary_improvement"]["delta_rsi_pp"] == 0.0
+    assert toys["positive_recursive_improvement"]["delta_rsi_pp"] == 6.25
+    rr = RoundRobinBankSampler(4, 2)
+    assert len({rr.next_pair(i) for i in range(8)}) == 8
+
     return (
         f"Active STOP verified (lam=0.12 DP cost {st12['exact_dp_cost']}, lam=0 ES {float(b5_by['8x8_hetero']['dp_free_early_stop_rate'])*100:.1f}%); "
-        f"value_head, B5.3 8-seed dual audit & B5.4 5-seed zero-obs/DP-decomp/probe-refit audits OK."
+        f"B5.3/B5.4 audits, Stage 0 determinism, Stage 1 ExIt & Track R0 RSI V2 controls OK."
     )
 
 

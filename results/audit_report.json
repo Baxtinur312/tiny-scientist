@@ -7,22 +7,22 @@
       "gate_id": "G1",
       "title": "Sampler & Regime Coverage Fuzzing",
       "passed": true,
-      "elapsed_sec": 0.106,
+      "elapsed_sec": 0.181,
       "details": "All 4 mixed_regimes modes observed at batch sizes n={1,2,3,4}; deterministic depths={0,1,2} verified."
     },
     {
       "gate_id": "G2",
       "title": "Holdout Disjointness & Leakage Guard",
       "passed": true,
-      "elapsed_sec": 6.579,
+      "elapsed_sec": 6.525,
       "details": "53/53 sealed 5x8 puzzles caught (0 residual), 0 Boolean cross-split collisions, clean manifest verified."
     },
     {
       "gate_id": "G3",
       "title": "Equal-Board Evaluation Denominator Parity",
       "passed": true,
-      "elapsed_sec": 3.912,
-      "details": "100% equal-board DP parity across all 6 B5 suites + full numerical/replay verification (32 digests, 580 means, 264 board CIs, 49 crossed CIs, 20 seed-t CIs, 84 classical replays, 24 neural ckpt replays)."
+      "elapsed_sec": 5.887,
+      "details": "100% equal-board DP parity across all 6 B5 suites + full numerical/replay verification (37 digests, 653 means, 264 board CIs, 92 crossed CIs, 73 seed-t CIs, 92 classical replays, 32 neural ckpt replays)."
     },
     {
       "gate_id": "G4",
@@ -35,50 +35,50 @@
       "gate_id": "G5",
       "title": "Strict Node & Zero-Slack Wall-Clock Budgets",
       "passed": true,
-      "elapsed_sec": 0.062,
+      "elapsed_sec": 0.06,
       "details": "0 node overruns across deterministic 32x32 b=5, noisy 12x12, and committed b3_anytime.csv (0% wall-clock slack)."
     },
     {
       "gate_id": "G6",
       "title": "Adversarial Mathematical Counterexample Fuzzer",
       "passed": true,
-      "elapsed_sec": 0.022,
+      "elapsed_sec": 0.024,
       "details": "0 admissibility/losslessness counterexamples in 90 random boards; all 4 explicit edge-case counterexamples verified."
     },
     {
       "gate_id": "G7",
       "title": "Architecture Equivariance & Memory Scaling",
       "passed": true,
-      "elapsed_sec": 0.009,
+      "elapsed_sec": 0.008,
       "details": "Exact row/col equivariance + STOP/value invariance (<1e-5) and Pairwise chunk equivalence (<1e-6) verified."
     },
     {
       "gate_id": "G8",
       "title": "RNG Decoupling & Checkpoint Determinism",
       "passed": true,
-      "elapsed_sec": 0.094,
-      "details": "Decoupled RSI RNG bit-identical; temp round-trip bit-exact; 61/61 hashed .pt verified locally (6 B4/B5 reloaded)."
+      "elapsed_sec": 0.224,
+      "details": "Decoupled RSI RNG bit-identical; temp round-trip bit-exact; 226/226 hashed .pt verified locally (6 B4/B5 reloaded)."
     },
     {
       "gate_id": "G9",
       "title": "README-to-Artifact Traceability & Overclaim Guard",
       "passed": true,
-      "elapsed_sec": 0.002,
-      "details": "All 34 README artifact links exist & non-empty; live B5.3/B5.4 README-to-CSV numbers match; 0 retracted overclaims."
+      "elapsed_sec": 0.006,
+      "details": "All 36 README artifact links exist & non-empty; live B5.3/B5.4 README-to-CSV numbers match; 0 retracted overclaims."
     },
     {
       "gate_id": "G10",
       "title": "Static DP-Free Purity & Paired Bootstrap CIs",
       "passed": true,
-      "elapsed_sec": 1.002,
-      "details": "Static AST + runtime monkeypatch purity traps passed; 356 numeric 95% CIs strictly validated."
+      "elapsed_sec": 1.07,
+      "details": "Static AST + runtime monkeypatch purity traps passed; 436 numeric 95% CIs strictly validated."
     },
     {
       "gate_id": "G11",
       "title": "Active STOP, Value-Head & Unknown-Eps Invariants",
       "passed": true,
-      "elapsed_sec": 0.004,
-      "details": "Active STOP verified (lam=0.12 DP cost 2.16, lam=0 ES 0.0%); value_head, B5.3 8-seed dual audit & B5.4 5-seed zero-obs/DP-decomp/probe-refit audits OK."
+      "elapsed_sec": 0.002,
+      "details": "Active STOP verified (lam=0.12 DP cost 2.16, lam=0 ES 0.0%); B5.3/B5.4 audits, Stage 0 determinism, Stage 1 ExIt & Track R0 RSI V2 controls OK."
     },
     {
       "gate_id": "G12",
